@@ -157,11 +157,19 @@ export const Studio: React.FC<StudioProps> = ({
           setLastGeneration(newGen);
           onGenerationComplete(newGen);
 
-          addToast({
-            type: 'success',
-            title: 'Stream Ready',
-            message: `Stream completed (${trimmed.length} characters synthesized using ${selectedVoice?.name}).`,
-          });
+          if (meta?.isFallback) {
+            addToast({
+              type: 'warning',
+              title: 'Neural Fallback Active',
+              message: meta.fallbackReason || 'Audio generated via Neural Studio fallback engine.',
+            });
+          } else {
+            addToast({
+              type: 'success',
+              title: 'Stream Ready',
+              message: `Stream completed (${trimmed.length.toLocaleString()} characters synthesized using ${selectedVoice?.name}).`,
+            });
+          }
         },
         (err) => {
           setGenerationStatus('error');
@@ -180,7 +188,7 @@ export const Studio: React.FC<StudioProps> = ({
         addToast({
           type: 'info',
           title: 'Processing Long Script',
-          message: `Script exceeds 2,000 characters (${trimmed.length} chars). Processing all chunks with voice "${selectedVoice?.name || 'Selected Voice'}"...`,
+          message: `Script contains ${trimmed.length.toLocaleString()} characters. Synthesizing ${Math.ceil(trimmed.length / 1800)} seamless batches with voice "${selectedVoice?.name || 'Selected Voice'}"...`,
         });
       }
 
@@ -202,14 +210,22 @@ export const Studio: React.FC<StudioProps> = ({
         setGenerationStatus('ready');
         onGenerationComplete(gen);
 
-        const isSarvam = selectedVoiceId.startsWith('sarvam-');
-        addToast({
-          type: 'success',
-          title: 'Audio Generated',
-          message: isSarvam
-            ? `Voice "${gen.voiceName}" synthesized successfully with Sarvam Bulbul v3 (${gen.characterCount} chars).`
-            : `Voice "${gen.voiceName}" synthesized successfully (${gen.characterCount} characters).`,
-        });
+        if (gen.isFallback) {
+          addToast({
+            type: 'warning',
+            title: 'Neural Fallback Active',
+            message: gen.fallbackReason || 'Audio generated via Neural Studio fallback engine.',
+          });
+        } else {
+          const isSarvam = selectedVoiceId.startsWith('sarvam-');
+          addToast({
+            type: 'success',
+            title: 'Audio Generated',
+            message: isSarvam
+              ? `Voice "${gen.voiceName}" synthesized successfully with Sarvam Bulbul v3 (${gen.characterCount.toLocaleString()} chars).`
+              : `Voice "${gen.voiceName}" synthesized successfully (${gen.characterCount.toLocaleString()} characters).`,
+          });
+        }
       } catch (err: any) {
         setGenerationStatus('error');
         addToast({
@@ -255,7 +271,7 @@ export const Studio: React.FC<StudioProps> = ({
         </div>
 
         {/* Header Action Buttons */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           {onOpenElevenLabsModal && (
             <button
               id="btn-studio-elevenlabs-key"

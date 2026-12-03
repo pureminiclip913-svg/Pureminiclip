@@ -887,7 +887,13 @@ class VoiceService {
   public async getVoices(forceRefresh = false): Promise<{ voices: Voice[]; provider: string; hasApiKey: boolean }> {
     EnvLoader.refreshEnv();
     const apiKey = process.env.ELEVENLABS_API_KEY;
-    const hasApiKey = Boolean(apiKey && apiKey.trim().length > 5 && apiKey !== 'MY_ELEVENLABS_API_KEY');
+    const hasApiKey = Boolean(
+      apiKey &&
+      apiKey.trim().length > 10 &&
+      apiKey !== 'MY_ELEVENLABS_API_KEY' &&
+      apiKey !== 'your_elevenlabs_api_key_here' &&
+      !apiKey.startsWith('your_')
+    );
 
     let elevenLabsVoices: Voice[] = DEFAULT_VOICES;
     let providerSource = 'curated_catalog';
@@ -992,29 +998,34 @@ class VoiceService {
     // Combine ElevenLabs voices, Sarvam AI Hindi Voices, and Google Free Voices into unified catalog
     const allVoices: Voice[] = [...elevenLabsVoices, ...SARVAM_HINDI_VOICES, ...GOOGLE_FREE_VOICES];
 
+    // Ensure all voices route their preview audio through the unified server endpoint with CORS and caching
+    const normalizedVoices: Voice[] = allVoices.map((v) => ({
+      ...v,
+      remote_preview_url: v.remote_preview_url || (v.preview_url?.startsWith('http') ? v.preview_url : undefined),
+      preview_url: `/api/voices/preview-audio/${v.voice_id}`,
+    }));
+
     return {
-      voices: allVoices,
+      voices: normalizedVoices,
       provider: providerSource,
       hasApiKey,
     };
   }
 
   public async getVoiceById(voiceId: string): Promise<Voice | null> {
-    // 1. Check Sarvam AI Hindi voices
-    const sarvamVoice = SARVAM_HINDI_VOICES.find(v => v.voice_id === voiceId);
-    if (sarvamVoice) return sarvamVoice;
-
-    // 2. Check ElevenLabs active voices query (including fetched ElevenLabs voices with fresh CDN URLs)
     const { voices } = await this.getVoices();
-    const activeVoice = voices.find(v => v.voice_id === voiceId);
-    if (activeVoice) return activeVoice;
+    const found = voices.find((v) => v.voice_id === voiceId);
+    if (found) return found;
 
-    // 3. Check Google free voices
-    const googleVoice = GOOGLE_FREE_VOICES.find(v => v.voice_id === voiceId);
-    if (googleVoice) return googleVoice;
-
-    // 4. Check default curated voices fallback
-    return DEFAULT_VOICES.find(v => v.voice_id === voiceId) || null;
+    const defaultVoice = DEFAULT_VOICES.find((v) => v.voice_id === voiceId);
+    if (defaultVoice) {
+      return {
+        ...defaultVoice,
+        remote_preview_url: defaultVoice.remote_preview_url || defaultVoice.preview_url,
+        preview_url: `/api/voices/preview-audio/${defaultVoice.voice_id}`,
+      };
+    }
+    return null;
   }
 
   public clearCache(): void {

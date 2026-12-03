@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
   Play,
   Pause,
+  Loader2,
   ArrowRight,
   Radio,
   Sliders,
@@ -28,24 +29,64 @@ export const Landing: React.FC<LandingProps> = ({
   onSelectVoiceAndStudio,
 }) => {
   const [playingVoiceId, setPlayingVoiceId] = useState<string | null>(null);
+  const [loadingVoiceId, setLoadingVoiceId] = useState<string | null>(null);
   const [activeAudioElement, setActiveAudioElement] = useState<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (activeAudioElement) {
+        activeAudioElement.pause();
+      }
+    };
+  }, [activeAudioElement]);
 
   const sampleVoices = voices.slice(0, 4);
 
   const handleTogglePreview = (voice: Voice) => {
     if (!voice.preview_url) return;
 
-    if (playingVoiceId === voice.voice_id) {
-      activeAudioElement?.pause();
+    if (playingVoiceId === voice.voice_id || loadingVoiceId === voice.voice_id) {
+      if (activeAudioElement) {
+        activeAudioElement.pause();
+        activeAudioElement.currentTime = 0;
+      }
       setPlayingVoiceId(null);
-    } else {
-      activeAudioElement?.pause();
-      const audio = new Audio(voice.preview_url);
-      audio.onended = () => setPlayingVoiceId(null);
-      audio.play().catch(console.warn);
-      setActiveAudioElement(audio);
-      setPlayingVoiceId(voice.voice_id);
+      setLoadingVoiceId(null);
+      return;
     }
+
+    if (activeAudioElement) {
+      activeAudioElement.pause();
+      activeAudioElement.currentTime = 0;
+    }
+
+    setLoadingVoiceId(voice.voice_id);
+    setPlayingVoiceId(null);
+
+    const audio = new Audio(voice.preview_url);
+    setActiveAudioElement(audio);
+
+    audio.onended = () => {
+      setPlayingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio.onerror = () => {
+      setPlayingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio
+      .play()
+      .then(() => {
+        setLoadingVoiceId(null);
+        setPlayingVoiceId(voice.voice_id);
+      })
+      .catch((err) => {
+        console.warn('Playback notice:', err);
+        setLoadingVoiceId(null);
+        setPlayingVoiceId(null);
+      });
   };
 
   return (
@@ -153,6 +194,7 @@ export const Landing: React.FC<LandingProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mt-5">
             {sampleVoices.map((voice) => {
               const isPlaying = playingVoiceId === voice.voice_id;
+              const isLoading = loadingVoiceId === voice.voice_id;
               return (
                 <div
                   key={voice.voice_id}
@@ -180,14 +222,31 @@ export const Landing: React.FC<LandingProps> = ({
                   <div className="pt-4 mt-3 border-t border-slate-800/60 flex items-center gap-2">
                     <button
                       onClick={() => handleTogglePreview(voice)}
+                      disabled={isLoading}
                       className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
                         isPlaying
                           ? 'bg-cyan-500 text-slate-950 border-cyan-400'
+                          : isLoading
+                          ? 'bg-slate-800 text-cyan-400 border-cyan-500/30'
                           : 'bg-slate-800 text-slate-200 border-slate-700 hover:bg-slate-700'
                       }`}
                     >
-                      {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-                      <span>{isPlaying ? 'Pause' : 'Listen'}</span>
+                      {isLoading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Loading...</span>
+                        </>
+                      ) : isPlaying ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5 fill-current" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Listen</span>
+                        </>
+                      )}
                     </button>
                     <button
                       onClick={() => onSelectVoiceAndStudio(voice.voice_id)}

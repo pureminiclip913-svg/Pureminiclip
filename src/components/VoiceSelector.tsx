@@ -6,6 +6,7 @@ import {
   VolumeX,
   Play,
   Pause,
+  Loader2,
   Sparkles,
   Check,
   User,
@@ -36,6 +37,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   const [providerFilter, setProviderFilter] = useState<'all' | 'google' | 'sarvam' | 'elevenlabs'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'female' | 'male'>('all');
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+  const [loadingVoiceId, setLoadingVoiceId] = useState<string | null>(null);
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null);
 
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || voices[0];
@@ -46,29 +48,70 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   useEffect(() => {
     if (!isOpen && audioPreviewRef.current) {
       audioPreviewRef.current.pause();
+      audioPreviewRef.current.currentTime = 0;
       setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
     }
   }, [isOpen]);
+
+  // Clean up audio element on unmount
+  useEffect(() => {
+    return () => {
+      if (audioPreviewRef.current) {
+        audioPreviewRef.current.pause();
+        audioPreviewRef.current = null;
+      }
+    };
+  }, []);
 
   const handlePreview = (e: React.MouseEvent, voice: Voice) => {
     e.stopPropagation();
     if (!voice.preview_url) return;
 
-    if (previewingVoiceId === voice.voice_id) {
-      audioPreviewRef.current?.pause();
-      setPreviewingVoiceId(null);
-    } else {
-      if (!audioPreviewRef.current) {
-        audioPreviewRef.current = new Audio();
+    if (previewingVoiceId === voice.voice_id || loadingVoiceId === voice.voice_id) {
+      if (audioPreviewRef.current) {
+        audioPreviewRef.current.pause();
+        audioPreviewRef.current.currentTime = 0;
       }
-      audioPreviewRef.current.src = voice.preview_url;
-      audioPreviewRef.current.onended = () => setPreviewingVoiceId(null);
-      audioPreviewRef.current.play().then(() => {
-        setPreviewingVoiceId(voice.voice_id);
-      }).catch((err) => {
-        console.warn('Audio preview playback blocked:', err);
-      });
+      setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
+      return;
     }
+
+    if (!audioPreviewRef.current) {
+      audioPreviewRef.current = new Audio();
+    } else {
+      audioPreviewRef.current.pause();
+      audioPreviewRef.current.currentTime = 0;
+    }
+
+    setLoadingVoiceId(voice.voice_id);
+    setPreviewingVoiceId(null);
+
+    const audio = audioPreviewRef.current;
+    audio.src = voice.preview_url;
+
+    audio.onended = () => {
+      setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio.onerror = () => {
+      setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio
+      .play()
+      .then(() => {
+        setLoadingVoiceId(null);
+        setPreviewingVoiceId(voice.voice_id);
+      })
+      .catch((err) => {
+        console.warn('Audio preview playback blocked or interrupted:', err);
+        setLoadingVoiceId(null);
+        setPreviewingVoiceId(null);
+      });
   };
 
   const filteredVoices = voices.filter((v) => {
@@ -146,10 +189,18 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           {selectedVoice?.preview_url && (
             <div
               onClick={(e) => handlePreview(e, selectedVoice)}
-              title="Preview selected voice"
-              className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-cyan-300 transition-colors"
+              title={
+                loadingVoiceId === selectedVoice.voice_id
+                  ? 'Loading voice sample...'
+                  : previewingVoiceId === selectedVoice.voice_id
+                  ? 'Pause voice sample'
+                  : 'Play voice sample'
+              }
+              className="p-1.5 rounded-lg hover:bg-slate-800 hover:text-cyan-300 transition-colors cursor-pointer"
             >
-              {previewingVoiceId === selectedVoice.voice_id ? (
+              {loadingVoiceId === selectedVoice.voice_id ? (
+                <Loader2 className="w-4 h-4 text-cyan-400 animate-spin" />
+              ) : previewingVoiceId === selectedVoice.voice_id ? (
                 <Pause className="w-4 h-4 text-cyan-400 fill-cyan-400" />
               ) : (
                 <Play className="w-4 h-4" />
@@ -340,6 +391,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
               {filteredVoices.map((voice) => {
                 const isSelected = voice.voice_id === selectedVoiceId;
                 const isPreviewing = previewingVoiceId === voice.voice_id;
+                const isLoading = loadingVoiceId === voice.voice_id;
                 const isVoiceGoogle = voice.provider === 'google' || voice.voice_id.startsWith('google-');
                 const isVoiceSarvam = voice.provider === 'sarvam' || voice.voice_id.startsWith('sarvam-');
 
@@ -408,14 +460,29 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                           type="button"
                           id={`btn-preview-voice-${voice.voice_id}`}
                           onClick={(e) => handlePreview(e, voice)}
-                          title="Preview voice sample"
+                          disabled={isLoading}
+                          title={
+                            isLoading
+                              ? 'Loading sample...'
+                              : isPreviewing
+                              ? 'Pause sample'
+                              : 'Play voice sample'
+                          }
                           className={`p-2 rounded-lg border transition-colors ${
                             isPreviewing
                               ? 'bg-cyan-500 text-slate-950 border-cyan-400'
+                              : isLoading
+                              ? 'bg-slate-800 text-cyan-400 border-cyan-500/30'
                               : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-cyan-300 hover:border-cyan-500/30'
                           }`}
                         >
-                          {isPreviewing ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                          {isLoading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-cyan-400" />
+                          ) : isPreviewing ? (
+                            <Pause className="w-3.5 h-3.5 fill-current" />
+                          ) : (
+                            <Play className="w-3.5 h-3.5 fill-current" />
+                          )}
                         </button>
                       )}
 

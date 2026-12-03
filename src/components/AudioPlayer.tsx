@@ -3,6 +3,7 @@ import {
   Play,
   Pause,
   RotateCcw,
+  RotateCw,
   Volume2,
   VolumeX,
   Download,
@@ -39,7 +40,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const [isReady, setIsReady] = useState(false);
 
   // Speed options
-  const speedOptions = [0.75, 1, 1.25, 1.5, 2];
+  const speedOptions = [0.75, 1, 1.25, 1.5, 2, 3, 3.5, 4];
 
   useEffect(() => {
     if (audioUrl) {
@@ -80,6 +81,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   const handleLoadedMetadata = () => {
     if (audioRef.current) {
       setDuration(audioRef.current.duration || 0);
+      audioRef.current.playbackRate = playbackRate;
+      audioRef.current.volume = isMuted ? 0 : volume;
+      audioRef.current.loop = isLooping;
       setIsReady(true);
     }
   };
@@ -115,6 +119,21 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     const currentIndex = speedOptions.indexOf(playbackRate);
     const nextIndex = (currentIndex + 1) % speedOptions.length;
     setPlaybackRate(speedOptions[nextIndex]);
+  };
+
+  const skipSeconds = (delta: number) => {
+    if (!audioRef.current) return;
+    const audioDuration =
+      Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0
+        ? audioRef.current.duration
+        : duration;
+    const targetTime = audioRef.current.currentTime + delta;
+    const clampedTime =
+      audioDuration > 0
+        ? Math.max(0, Math.min(audioDuration, targetTime))
+        : Math.max(0, targetTime);
+    audioRef.current.currentTime = clampedTime;
+    setCurrentTime(clampedTime);
   };
 
   const restartAudio = () => {
@@ -251,11 +270,12 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       </div>
 
       {/* Playback Controls & Volume */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
           {/* Restart */}
           <button
             id="btn-restart-audio"
+            type="button"
             onClick={restartAudio}
             title="Restart"
             className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 rounded-xl transition-colors"
@@ -263,9 +283,22 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             <RotateCcw className="w-4 h-4" />
           </button>
 
+          {/* Back 15 seconds */}
+          <button
+            id="btn-rewind-15s"
+            type="button"
+            onClick={() => skipSeconds(-15)}
+            title="15 seconds before"
+            className="flex items-center gap-1 px-2.5 py-2 text-xs font-mono font-semibold text-slate-300 hover:text-cyan-300 bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 rounded-xl transition-colors active:scale-95"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>15s</span>
+          </button>
+
           {/* Main Play / Pause */}
           <button
             id="btn-toggle-play"
+            type="button"
             onClick={togglePlay}
             title={isPlaying ? 'Pause' : 'Play'}
             className="w-11 h-11 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-bold flex items-center justify-center shadow-lg shadow-cyan-500/20 transition-all active:scale-95"
@@ -275,6 +308,18 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             ) : (
               <Play className="w-5 h-5 fill-slate-950 ml-0.5" />
             )}
+          </button>
+
+          {/* Forward 15 seconds */}
+          <button
+            id="btn-forward-15s"
+            type="button"
+            onClick={() => skipSeconds(15)}
+            title="15 seconds after"
+            className="flex items-center gap-1 px-2.5 py-2 text-xs font-mono font-semibold text-slate-300 hover:text-cyan-300 bg-slate-900/80 hover:bg-slate-800/80 border border-slate-800 hover:border-slate-700 rounded-xl transition-colors active:scale-95"
+          >
+            <span>15s</span>
+            <RotateCw className="w-3.5 h-3.5" />
           </button>
         </div>
 

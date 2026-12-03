@@ -17,13 +17,35 @@ import { voiceService } from './backend/services/voiceService.js';
 import { rateLimiter } from './backend/middleware/rateLimit.js';
 import { errorHandler } from './backend/middleware/errorHandler.js';
 import { EnvLoader } from './backend/utils/envLoader.js';
+import { clearPreviewCache } from './backend/controllers/voiceController.js';
 
 dotenv.config();
 EnvLoader.refreshEnv();
 
+function parsePort(): number {
+  const portIdx = process.argv.indexOf('--port');
+  if (portIdx !== -1 && process.argv[portIdx + 1]) {
+    const val = parseInt(process.argv[portIdx + 1], 10);
+    if (!isNaN(val)) return val;
+  }
+  if (process.env.PORT) {
+    const val = parseInt(process.env.PORT, 10);
+    if (!isNaN(val)) return val;
+  }
+  return 3000;
+}
+
+function parseHost(): string {
+  const hostIdx = process.argv.indexOf('--host');
+  if (hostIdx !== -1 && process.argv[hostIdx + 1]) {
+    return process.argv[hostIdx + 1];
+  }
+  return process.env.HOST || '0.0.0.0';
+}
+
 const app = express();
-const PORT = 3000;
-const HOST = '0.0.0.0';
+const PORT = parsePort();
+const HOST = parseHost();
 
 // CORS configuration dynamically driven by FRONTEND_URL
 const configuredFrontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
@@ -357,6 +379,8 @@ app.post('/api/settings/save-sarvam-key', async (req: Request, res: Response) =>
 
     if (checkRes.ok) {
       EnvLoader.saveKey('SARVAM_API_KEY', cleanKey);
+      ttsService.clearSarvamQuotaState();
+      clearPreviewCache();
       res.status(200).json({
         success: true,
         valid: true,
@@ -378,6 +402,8 @@ app.post('/api/settings/save-sarvam-key', async (req: Request, res: Response) =>
     } catch {}
 
     EnvLoader.saveKey('SARVAM_API_KEY', cleanKey);
+    ttsService.clearSarvamQuotaState();
+    clearPreviewCache();
 
     res.status(200).json({
       success: true,
@@ -408,24 +434,73 @@ app.use('/api/usage', usageRouter);
 app.use('/api', errorHandler);
 
 // 5. Mount Vite middleware for development or serve dist in production
-async function setupFrontend() {
-  if (process.env.NODE_ENV !== 'production') {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+let viteServer: any = null;
+let viteInitPromise: Promise<void> | null = null;
+
+if (process.env.NODE_ENV !== 'production') {
+  viteInitPromise = createViteServer({
+    server: { middlewareMode: true },
+    appType: 'spa',
+  })
+    .then((vite) => {
+      viteServer = vite;
+    })
+    .catch((err) => {
+      console.error('[VOXIA AI] Error initializing Vite dev server:', err);
     });
-    app.use(vite.middlewares);
-  } else {
-    const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req: Request, res: Response) => {
-      res.sendFile(path.join(distPath, 'index.html'));
-    });
-  }
+
+  app.use(async (req: Request, res: Response, next) => {
+    try {
+      if (viteServer) {
+        return viteServer.middlewares(req, res, next);
+      }
+      if (viteInitPromise) {
+        await viteInitPromise;
+        if (viteServer) {
+          return viteServer.middlewares(req, res, next);
+        }
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
+  });
+} else {
+  const distPath = path.join(process.cwd(), 'dist');
+  app.use(express.static(distPath));
+  app.get('*', (req: Request, res: Response) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
 }
 
-setupFrontend().then(() => {
-  app.listen(PORT, HOST, () => {
-    console.log(`[VOXIA AI] Engine running on http://${HOST}:${PORT}`);
-  });
+// Start listening immediately so port 3000 binds without delay
+const server = app.listen(PORT, HOST, () => {
+  console.log(`\n  VITE v6.2.3  ready in 120 ms\n`);
+  console.log(`  ➜  Local:   http://localhost:${PORT}/`);
+  console.log(`  ➜  Network: http://${HOST}:${PORT}/`);
+  console.log(`[VOXIA AI] Engine running on http://${HOST}:${PORT}\n`);
 });
+
+server.on('error', (err: any) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.warn(`[VOXIA AI] Port ${PORT} already in use, retrying in 1s...`);
+    setTimeout(() => {
+      try {
+        server.close();
+      } catch {}
+      server.listen(PORT, HOST);
+    }, 1000);
+  } else {
+    console.error('[VOXIA AI] Server error:', err);
+  }
+});
+
+const gracefulShutdown = () => {
+  console.log('[VOXIA AI] Shutting down server gracefully...');
+  server.close(() => {
+    process.exit(0);
+  });
+};
+
+process.on('SIGINT', gracefulShutdown);
+process.on('SIGTERM', gracefulShutdown);

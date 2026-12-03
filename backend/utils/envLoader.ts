@@ -22,7 +22,6 @@ export class EnvLoader {
       path.resolve(cwd, '.env.local'),
       path.resolve(cwd, 'env', 'keys.env'),
       path.resolve(cwd, 'env', '.env'),
-      path.resolve(cwd, 'env', 'README.md'),
     ];
   }
 
@@ -34,6 +33,22 @@ export class EnvLoader {
       path.resolve(process.cwd(), 'env', 'keys.env'),
       path.resolve(process.cwd(), '.env'),
     ];
+
+    try {
+      const jsonPath = path.resolve(process.cwd(), 'data', 'keys.json');
+      const dir = path.dirname(jsonPath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      let currentData: Record<string, string> = {};
+      if (fs.existsSync(jsonPath)) {
+        try {
+          currentData = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+        } catch {}
+      }
+      currentData[keyName] = trimmed;
+      fs.writeFileSync(jsonPath, JSON.stringify(currentData, null, 2), 'utf-8');
+    } catch (err) {
+      console.warn('[EnvLoader] Failed to write key to data/keys.json:', err);
+    }
 
     for (const filePath of filesToUpdate) {
       try {
@@ -99,6 +114,36 @@ export class EnvLoader {
       } catch (err) {
         console.warn(`[EnvLoader] Error reading ${filePath}:`, err);
       }
+    }
+
+    // Check data/keys.json for persistent credentials
+    try {
+      const jsonPath = path.resolve(process.cwd(), 'data', 'keys.json');
+      if (fs.existsSync(jsonPath)) {
+        const stat = fs.statSync(jsonPath);
+        const lastMtime = this.lastMtimes.get(jsonPath) || 0;
+        if (force || stat.mtimeMs > lastMtime) {
+          this.lastMtimes.set(jsonPath, stat.mtimeMs);
+          const raw = fs.readFileSync(jsonPath, 'utf-8');
+          const data = JSON.parse(raw);
+          for (const [key, val] of Object.entries(data)) {
+            if (typeof val === 'string') {
+              const trimmed = val.trim();
+              if (
+                trimmed.length > 0 &&
+                !trimmed.startsWith('YOUR_') &&
+                !trimmed.startsWith('MY_') &&
+                process.env[key] !== trimmed
+              ) {
+                process.env[key] = trimmed;
+                hasChanges = true;
+              }
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[EnvLoader] Error reading data/keys.json:', err);
     }
 
     return hasChanges;

@@ -1,9 +1,102 @@
 import { Request, Response, NextFunction } from 'express';
+import { spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 import { voiceService } from '../services/voiceService.js';
 import { ttsService } from '../services/ttsService.js';
 
 // Ephemeral cache for generated preview audio samples
 const previewCache = new Map<string, Buffer>();
+
+/**
+ * Applies audio transformations (pitch shift, tempo, EQ) via ffmpeg
+ */
+function applyAudioFilter(inputBuffer: Buffer, filterStr: string): Promise<Buffer> {
+  return new Promise((resolve) => {
+    try {
+      const ff = spawn('ffmpeg', [
+        '-i', 'pipe:0',
+        '-af', filterStr,
+        '-f', 'mp3',
+        '-b:a', '128k',
+        'pipe:1',
+      ], { stdio: ['pipe', 'pipe', 'ignore'] });
+
+      const chunks: Buffer[] = [];
+      ff.stdout.on('data', (chunk) => chunks.push(chunk));
+      ff.on('close', (code) => {
+        if (code === 0 && chunks.length > 0) {
+          resolve(Buffer.concat(chunks));
+        } else {
+          resolve(inputBuffer);
+        }
+      });
+      ff.on('error', () => resolve(inputBuffer));
+
+      ff.stdin.write(inputBuffer);
+      ff.stdin.end();
+    } catch {
+      resolve(inputBuffer);
+    }
+  });
+}
+
+export function clearPreviewCache(): void {
+  previewCache.clear();
+}
+
+// Google Free Voice tailored speech profiles
+const GOOGLE_VOICE_PROFILES: Record<string, { text: string; lang: string; filter?: string }> = {
+  'google-en-us-journey': {
+    text: 'Hello! I am Journey. Ready to bring your stories alive with natural, expressive American narration.',
+    lang: 'en-US',
+    filter: 'equalizer=f=3000:t=q:w=1:g=2',
+  },
+  'google-en-us-studio': {
+    text: 'Welcome. This is Studio Voice, engineered for balanced, authoritative, and professional audiobooks.',
+    lang: 'en-US',
+    filter: 'asetrate=24000*0.82,atempo=1.22,equalizer=f=180:t=q:w=1:g=4',
+  },
+  'google-en-gb-oxford': {
+    text: 'Good afternoon. Welcome to Oxford English. Poised, articulate, and crafted for literature and documentaries.',
+    lang: 'en-GB',
+    filter: 'equalizer=f=2500:t=q:w=1:g=2',
+  },
+  'google-en-gb-gentleman': {
+    text: 'Good evening. This is the British Gentleman voice, deep, measured, and distinguished for high-end narratives.',
+    lang: 'en-GB',
+    filter: 'asetrate=24000*0.78,atempo=1.28,equalizer=f=160:t=q:w=1:g=5',
+  },
+  'google-en-au': {
+    text: "G'day! This is Australian English, bright, energetic, and perfect for conversational media.",
+    lang: 'en-AU',
+  },
+  'google-en-in': {
+    text: 'Namaste and welcome. This is Indian English, clear and articulate for educational media and explainers.',
+    lang: 'en-IN',
+  },
+  'google-en-ca': {
+    text: 'Hello, this is Canadian English, clean, steady, and dependable for instructional broadcasts.',
+    lang: 'en-CA',
+  },
+  'google-en-ie': {
+    text: 'Top of the morning to you! This is Irish English, full of melodic warmth and storytelling charm.',
+    lang: 'en-IE',
+  },
+  'google-en-za': {
+    text: 'Hello there! This is South African English, dynamic and modern for global audio productions.',
+    lang: 'en-ZA',
+  },
+  'google-hi-in': {
+    text: 'नमस्ते! मैं हिंदी एक्सप्रेसिव आवाज़ हूँ। आपकी कहानियों और पॉडकास्ट के लिए प्रस्तुत।',
+    lang: 'hi',
+  },
+  'google-hi-in-male': {
+    text: 'नमस्कार। यह हिंदी स्टूडियो वॉइस है। समाचार, आख्यान और गंभीर प्रस्तुतियों के लिए उपयुक्त।',
+    lang: 'hi',
+    filter: 'asetrate=24000*0.80,atempo=1.25,equalizer=f=200:t=q:w=1:g=4',
+  },
+};
 
 export async function getVoices(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -73,22 +166,11 @@ export async function previewVoice(req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    if (!voice.preview_url) {
-      res.status(404).json({
-        success: false,
-        error: {
-          code: 'PREVIEW_UNAVAILABLE',
-          message: `No preview audio available for voice '${voice.name}'.`,
-        },
-      });
-      return;
-    }
-
     res.status(200).json({
       success: true,
       voiceId: voice.voice_id,
       name: voice.name,
-      previewUrl: voice.preview_url,
+      previewUrl: `/api/voices/preview-audio/${voice.voice_id}`,
     });
   } catch (err) {
     next(err);
@@ -105,76 +187,149 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
       return;
     }
 
-    // If already cached in memory
+    // 1. If already cached in memory, serve immediately
     const cached = previewCache.get(voiceId);
     if (cached) {
       res.setHeader('Content-Type', 'audio/mpeg');
       res.setHeader('Content-Length', cached.length);
+      res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(cached);
       return;
     }
 
-    // If Google free voice, synthesize official sample in that voice's accent
-    if (voice.provider === 'google' || voice.voice_id.startsWith('google-')) {
-      const sampleText = voice.sampleText || `Hello, this is ${voice.name}, ready for your voice productions.`;
-      const lang = voice.languageCode || voice.labels?.language_code || 'en-US';
-      const buffer = await ttsService.fetchTTSChunk(sampleText, lang);
-      previewCache.set(voiceId, buffer);
-
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Content-Length', buffer.length);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(buffer);
-      return;
+    // 2. Check pre-rendered disk preview files (e.g. public/previews or data/previews)
+    const diskPaths = [
+      path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`),
+      path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.mp3`),
+    ];
+    for (const p of diskPaths) {
+      if (fs.existsSync(p)) {
+        try {
+          const buf = fs.readFileSync(p);
+          if (buf.length > 0) {
+            previewCache.set(voiceId, buf);
+            res.setHeader('Content-Type', 'audio/mpeg');
+            res.setHeader('Content-Length', buf.length);
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.send(buf);
+            return;
+          }
+        } catch (err) {
+          console.warn(`[VoiceController] Notice reading disk preview for ${voiceId}:`, err);
+        }
+      }
     }
 
-    // If Sarvam AI voice, synthesize Hindi preview sample via Sarvam API
+    // 3. If ElevenLabs voice, fetch remote audio from ElevenLabs CDN / Google Cloud Storage,
+    // proxy and cache with Content-Type: audio/mpeg and CORS headers
+    const remoteUrl =
+      voice.remote_preview_url ||
+      (voice.preview_url && voice.preview_url.startsWith('http') ? voice.preview_url : null);
+
+    if (remoteUrl && voice.provider !== 'google' && voice.provider !== 'sarvam') {
+      try {
+        const audioRes = await fetch(remoteUrl);
+        if (audioRes.ok) {
+          const buf = Buffer.from(await audioRes.arrayBuffer());
+          if (buf.length > 0) {
+            previewCache.set(voiceId, buf);
+            try {
+              const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+              const saveDir = path.dirname(savePath);
+              if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
+              fs.writeFileSync(savePath, buf);
+            } catch {}
+            res.setHeader('Content-Type', 'audio/mpeg');
+            res.setHeader('Content-Length', buf.length);
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.send(buf);
+            return;
+          }
+        }
+      } catch (err) {
+        console.warn(`[VoiceController] Remote audio proxy notice for ${voiceId}:`, err);
+      }
+    }
+
+    // 4. If Google free voice, synthesize distinctive sample in that voice's accent and acoustic profile
+    if (voice.provider === 'google' || voice.voice_id.startsWith('google-')) {
+      const profile = GOOGLE_VOICE_PROFILES[voice.voice_id] || {
+        text: voice.sampleText || `Hello, this is ${voice.name}, ready for your voice productions.`,
+        lang: voice.languageCode || voice.labels?.language_code || 'en-US',
+      };
+
+      let buffer = await ttsService.fetchTTSChunk(profile.text, profile.lang);
+      if (profile.filter && buffer.length > 0) {
+        buffer = await applyAudioFilter(buffer, profile.filter);
+      }
+
+      if (buffer && buffer.length > 0) {
+        previewCache.set(voiceId, buffer);
+        try {
+          const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+          const saveDir = path.dirname(savePath);
+          if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
+          fs.writeFileSync(savePath, buffer);
+        } catch {}
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', buffer.length);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(buffer);
+        return;
+      }
+    }
+
+    // 5. If Sarvam AI voice, synthesize preview using the EXACT SAME Sarvam API integration as full-text audio generation
     if (voice.provider === 'sarvam' || voice.voice_id.startsWith('sarvam-')) {
       const sampleText = voice.sampleText || `नमस्कार, यह सर्वम एआई की ${voice.name} आवाज़ है।`;
+
       try {
         const result = await ttsService.synthesizeWithSarvamAI({
           text: sampleText,
-          voiceId,
+          voiceId: voice.voice_id,
           outputFormat: 'mp3_44100_128',
         });
-        if (result.audioBuffer && result.audioBuffer.length > 0) {
+
+        // Ensure that preview only plays the authentic selected Sarvam AI voice (no Google TTS fallback)
+        if (result && !result.isFallback && result.audioBuffer && result.audioBuffer.length > 0) {
           previewCache.set(voiceId, result.audioBuffer);
+          try {
+            const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+            const saveDir = path.dirname(savePath);
+            if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
+            fs.writeFileSync(savePath, result.audioBuffer);
+          } catch {}
           res.setHeader('Content-Type', 'audio/mpeg');
           res.setHeader('Content-Length', result.audioBuffer.length);
+          res.setHeader('Access-Control-Allow-Origin', '*');
           res.setHeader('Cache-Control', 'public, max-age=86400');
           res.send(result.audioBuffer);
           return;
         }
+
+        // When Sarvam voice preview cannot be generated from Sarvam AI, return 503 error instead of playing Google TTS
+        res.status(503).json({
+          success: false,
+          error: {
+            code: 'SARVAM_PREVIEW_UNAVAILABLE',
+            message: result?.fallbackReason || `Sarvam AI preview is unavailable for ${voice.name}.`,
+          },
+        });
+        return;
       } catch (err: any) {
-        console.warn(`[VoiceController] Sarvam preview failed for ${voiceId}:`, err);
-        res.status(502).send(err?.message || 'Sarvam voice preview failed.');
+        res.status(502).json({
+          success: false,
+          error: {
+            code: 'SARVAM_API_ERROR',
+            message: err?.message || 'Failed to synthesize Sarvam voice preview.',
+          },
+        });
         return;
       }
-      res.status(503).send('Preview currently unavailable for this voice');
-      return;
-    }
-
-    // If ElevenLabs preview URL is present and remote, proxy and cache for seamless iframe playback
-    if (voice.preview_url && voice.preview_url.startsWith('http')) {
-      try {
-        const audioRes = await fetch(voice.preview_url);
-        if (audioRes.ok) {
-          const buf = Buffer.from(await audioRes.arrayBuffer());
-          previewCache.set(voiceId, buf);
-          const rawContentType = audioRes.headers.get('content-type') || '';
-          const contentType = rawContentType.startsWith('audio/') ? rawContentType : 'audio/mpeg';
-          res.setHeader('Content-Type', contentType);
-          res.setHeader('Content-Length', buf.length);
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          res.send(buf);
-          return;
-        }
-      } catch {
-        // Fall back to direct redirect if proxy fetch encounters issues
-      }
-      res.redirect(voice.preview_url);
-      return;
     }
 
     res.status(404).send('Preview audio not available');
@@ -182,3 +337,4 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
     next(err);
   }
 }
+

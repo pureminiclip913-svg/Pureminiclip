@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Filter,
@@ -35,7 +35,16 @@ export const Voices: React.FC<VoicesProps> = ({
   const [selectedGender, setSelectedGender] = useState<string>('all');
   const [selectedAccent, setSelectedAccent] = useState<string>('all');
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
+  const [loadingVoiceId, setLoadingVoiceId] = useState<string | null>(null);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (audioElement) {
+        audioElement.pause();
+      }
+    };
+  }, [audioElement]);
 
   const googleCount = voices.filter((v) => v.provider === 'google' || v.voice_id.startsWith('google-')).length;
   const sarvamCount = voices.filter((v) => v.provider === 'sarvam' || v.voice_id.startsWith('sarvam-')).length;
@@ -53,17 +62,48 @@ export const Voices: React.FC<VoicesProps> = ({
   const handlePlayPreview = (voice: Voice) => {
     if (!voice.preview_url) return;
 
-    if (previewingVoiceId === voice.voice_id) {
-      audioElement?.pause();
+    if (previewingVoiceId === voice.voice_id || loadingVoiceId === voice.voice_id) {
+      if (audioElement) {
+        audioElement.pause();
+        audioElement.currentTime = 0;
+      }
       setPreviewingVoiceId(null);
-    } else {
-      audioElement?.pause();
-      const audio = new Audio(voice.preview_url);
-      audio.onended = () => setPreviewingVoiceId(null);
-      audio.play().catch(console.warn);
-      setAudioElement(audio);
-      setPreviewingVoiceId(voice.voice_id);
+      setLoadingVoiceId(null);
+      return;
     }
+
+    if (audioElement) {
+      audioElement.pause();
+      audioElement.currentTime = 0;
+    }
+
+    setLoadingVoiceId(voice.voice_id);
+    setPreviewingVoiceId(null);
+
+    const audio = new Audio(voice.preview_url);
+    setAudioElement(audio);
+
+    audio.onended = () => {
+      setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio.onerror = () => {
+      setPreviewingVoiceId(null);
+      setLoadingVoiceId(null);
+    };
+
+    audio
+      .play()
+      .then(() => {
+        setLoadingVoiceId(null);
+        setPreviewingVoiceId(voice.voice_id);
+      })
+      .catch((err) => {
+        console.warn('Playback interrupted or blocked:', err);
+        setLoadingVoiceId(null);
+        setPreviewingVoiceId(null);
+      });
   };
 
   const filteredVoices = voices.filter((v) => {
@@ -292,6 +332,7 @@ export const Voices: React.FC<VoicesProps> = ({
             onSelect={() => onSelectVoiceAndStudio(voice.voice_id)}
             onPlayPreview={handlePlayPreview}
             isPlayingPreview={previewingVoiceId === voice.voice_id}
+            isLoadingPreview={loadingVoiceId === voice.voice_id}
           />
         ))}
       </div>

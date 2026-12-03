@@ -354,6 +354,15 @@ class ApiService {
     return res.json();
   }
 
+  // Remove Sarvam AI API key
+  public async removeSarvamApiKey(): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${this.baseUrl}/settings/remove-sarvam-key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    return res.json();
+  }
+
   // Save new ElevenLabs API key
   public async saveElevenLabsApiKey(apiKey: string): Promise<{
     success: boolean;

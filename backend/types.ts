@@ -12,6 +12,7 @@ export interface Voice {
   category?: string;
   description?: string;
   preview_url?: string;
+  remote_preview_url?: string;
   provider?: 'google' | 'sarvam' | 'elevenlabs' | string;
   isFree?: boolean;
   sampleText?: string;

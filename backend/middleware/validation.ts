@@ -43,12 +43,14 @@ export function validateTTSRequest(req: Request, res: Response, next: NextFuncti
     return;
   }
 
-  if (trimmed.length > 5000) {
+  // 1. Text validation - supports long scripts up to 100,000 characters with intelligent chunking
+  const MAX_SCRIPT_LENGTH = 100000;
+  if (trimmed.length > MAX_SCRIPT_LENGTH) {
     res.status(400).json({
       success: false,
       error: {
         code: 'TEXT_TOO_LONG',
-        message: `Text exceeds maximum allowed length of 5,000 characters (received ${trimmed.length} characters).`,
+        message: `Text exceeds maximum allowed length of ${MAX_SCRIPT_LENGTH.toLocaleString()} characters (received ${trimmed.length.toLocaleString()} characters).`,
       },
     });
     return;

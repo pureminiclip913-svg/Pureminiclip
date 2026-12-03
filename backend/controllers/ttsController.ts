@@ -142,6 +142,8 @@ export async function generateTTS(req: Request, res: Response, next: NextFunctio
       status: 'completed',
       settings: voiceSettings,
       projectId: projectId || undefined,
+      isFallback: result.isFallback,
+      fallbackReason: result.fallbackReason,
     };
 
     await databaseService.createGeneration(generationRecord);
@@ -168,6 +170,13 @@ export async function generateTTS(req: Request, res: Response, next: NextFunctio
       'X-Audio-Format': ext,
       'X-Download-Filename': downloadFileName,
     };
+
+    if (result.isFallback) {
+      headers['X-Voice-Fallback'] = 'true';
+      if (result.fallbackReason) {
+        headers['X-Voice-Fallback-Reason'] = encodeURIComponent(result.fallbackReason);
+      }
+    }
 
     res.writeHead(200, headers);
     res.end(result.audioBuffer);
@@ -302,6 +311,13 @@ export async function streamTTS(req: Request, res: Response, next: NextFunction)
     res.setHeader('X-Audio-Format', ext);
     res.setHeader('X-Download-Filename', downloadFileName);
 
+    if (streamResult.isFallback) {
+      res.setHeader('X-Voice-Fallback', 'true');
+      if (streamResult.fallbackReason) {
+        res.setHeader('X-Voice-Fallback-Reason', encodeURIComponent(streamResult.fallbackReason));
+      }
+    }
+
     const collectedChunks: Buffer[] = [];
 
     if (first.value) {
@@ -311,6 +327,28 @@ export async function streamTTS(req: Request, res: Response, next: NextFunction)
     }
 
     if (first.done) {
+      const totalBuffer = Buffer.concat(collectedChunks);
+      storageService.cacheAudioInMemory(genId, totalBuffer, contentType, downloadFileName);
+      const record: GenerationRecord = {
+        id: genId,
+        text: trimmedText,
+        voiceId: normalizedVoiceId,
+        voiceName,
+        modelId: effectiveModelId,
+        audioUrl: `/api/audio/${downloadFileName}`,
+        audioFileName: downloadFileName,
+        format: ext,
+        characterCount: trimmedText.length,
+        wordCount,
+        durationSeconds: estimatedDuration,
+        createdAt: new Date().toISOString(),
+        status: 'completed',
+        settings: voiceSettings,
+        projectId: projectId || undefined,
+        isFallback: streamResult.isFallback,
+        fallbackReason: streamResult.fallbackReason,
+      };
+      databaseService.createGeneration(record).catch(console.warn);
       res.end();
       return;
     }
@@ -363,6 +401,8 @@ export async function streamTTS(req: Request, res: Response, next: NextFunction)
           status: 'completed',
           settings: voiceSettings,
           projectId: projectId || undefined,
+          isFallback: streamResult.isFallback,
+          fallbackReason: streamResult.fallbackReason,
         };
 
         await databaseService.createGeneration(record);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Play, Pause, ArrowRight, Sparkles, Volume2 } from 'lucide-react';
+import { Play, Pause, Loader2, ArrowRight, Sparkles, Volume2 } from 'lucide-react';
 import { Voice } from '../types';
 
 interface VoiceCardProps {
@@ -8,6 +8,7 @@ interface VoiceCardProps {
   onSelect: (voice: Voice) => void;
   onPlayPreview: (voice: Voice) => void;
   isPlayingPreview?: boolean;
+  isLoadingPreview?: boolean;
 }
 
 export const VoiceCard: React.FC<VoiceCardProps> = ({
@@ -16,6 +17,7 @@ export const VoiceCard: React.FC<VoiceCardProps> = ({
   onSelect,
   onPlayPreview,
   isPlayingPreview = false,
+  isLoadingPreview = false,
 }) => {
   return (
     <div
@@ -65,11 +67,13 @@ export const VoiceCard: React.FC<VoiceCardProps> = ({
                 ElevenLabs
               </span>
             )}
-            {voice.category && voice.category !== 'google_free' && voice.category !== 'sarvam_ai' && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700/80 capitalize">
-                {voice.category}
-              </span>
-            )}
+            {voice.category &&
+              voice.category !== 'google_free' &&
+              voice.category !== 'sarvam_ai' && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700/80 capitalize">
+                  {voice.category}
+                </span>
+              )}
           </div>
         </div>
 
@@ -110,13 +114,21 @@ export const VoiceCard: React.FC<VoiceCardProps> = ({
           <button
             id={`btn-card-preview-${voice.voice_id}`}
             onClick={() => onPlayPreview(voice)}
+            disabled={isLoadingPreview}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
               isPlayingPreview
                 ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-sm'
+                : isLoadingPreview
+                ? 'bg-slate-900 text-cyan-400 border-cyan-500/30'
                 : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white hover:border-slate-700'
             }`}
           >
-            {isPlayingPreview ? (
+            {isLoadingPreview ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Loading...</span>
+              </>
+            ) : isPlayingPreview ? (
               <>
                 <Pause className="w-3.5 h-3.5 fill-current" />
                 <span>Playing</span>

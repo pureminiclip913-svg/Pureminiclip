@@ -209,7 +209,7 @@ export const TextEditor: React.FC<TextEditorProps> = ({
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5 font-mono">
             <span className="text-slate-200 font-semibold">{characterCount.toLocaleString()}</span>
-            <span className="text-slate-400">/ 5,000 chars</span>
+            <span className="text-slate-400">/ 100,000 chars</span>
           </div>
           <div className="flex items-center gap-1.5 font-mono">
             <span className="text-slate-200 font-semibold">{wordCount}</span>
@@ -221,11 +221,16 @@ export const TextEditor: React.FC<TextEditorProps> = ({
           </div>
         </div>
 
-        {characterCount > 4500 && (
-          <span className="text-amber-400 font-medium text-[11px]">
-            Approaching limit ({(5000 - characterCount).toLocaleString()} chars remaining)
+        {characterCount > 1800 ? (
+          <span className="inline-flex items-center gap-1.5 text-cyan-400/90 font-medium text-[11px] bg-cyan-950/40 px-2.5 py-1 rounded-full border border-cyan-800/40">
+            <Sparkles className="w-3 h-3 text-cyan-400" />
+            <span>Seamless chunking ({Math.ceil(characterCount / 1800)} batches)</span>
           </span>
-        )}
+        ) : characterCount > 90000 ? (
+          <span className="text-amber-400 font-medium text-[11px]">
+            Approaching limit ({(100000 - characterCount).toLocaleString()} chars remaining)
+          </span>
+        ) : null}
       </div>
     </div>
   );

@@ -246,6 +246,25 @@ export const Settings: React.FC<SettingsProps> = ({
     }
   };
 
+  const handleRemoveSarvamKey = async () => {
+    try {
+      const res = await api.removeSarvamApiKey();
+      setSarvamStatus('unknown');
+      setSarvamMessage('Key removed. Audio engine operating in high-fidelity Neural Hindi mode.');
+      addToast({
+        type: 'info',
+        title: 'Key Cleared',
+        message: res.message || 'Sarvam AI key removed.',
+      });
+    } catch (err: any) {
+      addToast({
+        type: 'error',
+        title: 'Action Failed',
+        message: err.message || 'Could not remove key.',
+      });
+    }
+  };
+
   const handleSaveDefaults = (e: React.FormEvent) => {
     e.preventDefault();
     onSetDefaultVoiceId(selectedVoice);
@@ -424,16 +443,27 @@ export const Settings: React.FC<SettingsProps> = ({
               </div>
             </div>
 
-            <button
-              id="btn-test-sarvam-connection"
-              type="button"
-              onClick={handleTestSarvamConnection}
-              disabled={isCheckingSarvam}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 border border-slate-800 text-slate-200 hover:text-white hover:border-orange-500/40 transition-all self-start sm:self-auto"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isCheckingSarvam ? 'animate-spin text-orange-400' : ''}`} />
-              <span>Test Connection</span>
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                id="btn-clear-sarvam-key"
+                type="button"
+                onClick={handleRemoveSarvamKey}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-900/60 border border-slate-800 text-slate-400 hover:text-red-300 hover:border-red-500/40 transition-all"
+                title="Remove current Sarvam key and reset to neural mode"
+              >
+                <span>Clear Key</span>
+              </button>
+              <button
+                id="btn-test-sarvam-connection"
+                type="button"
+                onClick={handleTestSarvamConnection}
+                disabled={isCheckingSarvam}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 border border-slate-800 text-slate-200 hover:text-white hover:border-orange-500/40 transition-all"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isCheckingSarvam ? 'animate-spin text-orange-400' : ''}`} />
+                <span>Test Connection</span>
+              </button>
+            </div>
           </div>
 
           {/* Status badge */}

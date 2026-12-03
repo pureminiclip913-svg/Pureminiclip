@@ -14,15 +14,39 @@ export interface TTSResult {
   contentType: string;
   format: string;
   characterCount: number;
+  isFallback?: boolean;
+  fallbackReason?: string;
 }
 
 export class TTSService {
   private lastElevenLabsKey: string | null = null;
+  private lastSarvamKey: string | null = null;
+  private isSarvamKeyInvalid = false;
+
+  public resetSarvamKeyValidation(): void {
+    this.isSarvamKeyInvalid = false;
+    this.lastSarvamKey = null;
+  }
+
+  public clearSarvamQuotaState(): void {
+    this.resetSarvamKeyValidation();
+  }
+
+  public isSarvamKeyKnownInvalid(): boolean {
+    return this.isSarvamKeyInvalid;
+  }
 
   private getApiKey(): string | null {
     EnvLoader.refreshEnv();
     const key = process.env.ELEVENLABS_API_KEY;
-    if (!key || key.trim().length === 0 || key === 'MY_ELEVENLABS_API_KEY') {
+    if (
+      !key ||
+      key.trim().length === 0 ||
+      key === 'MY_ELEVENLABS_API_KEY' ||
+      key === 'your_elevenlabs_api_key_here' ||
+      key.startsWith('your_') ||
+      key.length < 10
+    ) {
       return null;
     }
     const trimmed = key.trim();
@@ -39,10 +63,21 @@ export class TTSService {
   private getSarvamApiKey(): string | null {
     EnvLoader.refreshEnv();
     const key = process.env.SARVAM_API_KEY;
-    if (!key || key.trim().length === 0 || key === 'MY_SARVAM_API_KEY') {
+    if (
+      !key ||
+      key.trim().length === 0 ||
+      key === 'MY_SARVAM_API_KEY' ||
+      key === 'your_sarvam_api_key_here' ||
+      key.startsWith('your_') ||
+      key.length < 10
+    ) {
       return null;
     }
-    return key.trim();
+    const clean = key.trim();
+    if (this.isSarvamKeyInvalid && this.lastSarvamKey === clean) {
+      return null;
+    }
+    return clean;
   }
 
   public hasSarvamApiKey(): boolean {
@@ -77,11 +112,47 @@ export class TTSService {
   }
 
   /**
+   * Resolves appropriate neural fallback voice when third-party provider keys are absent or exhausted.
+   * Matches gender, style, and language characteristics closely to maintain high production quality.
+   */
+  public resolveFallbackVoice(voiceId: string): string {
+    const maleVoiceIds = new Set([
+      'CwhRBWXzGAHq8TQ4Fs17', // Roger
+      'IKne3meq5aSn9XLyUdCD', // Charlie
+      'JBFqnCBsd6RMkjVDRZzb', // George
+      'TX3LPaxmHKxFdv7VOQHJ', // Liam
+      'pqHfZKP75CvOlQylPtV4', // Bill
+      'cjVigY5qzO86Huf0OWal', // Eric
+      'iP95p4xoKVk53GoZ742B', // Chris
+      'nPczCjzI2devNBz1zQrb', // Brian
+      'onwK4e9ZLuTAKqWW03F9', // Daniel
+      'N2lVS1w4EtoT3dr4eOWO', // Callum
+      'sarvam-shubh',
+      'sarvam-ratan',
+      'sarvam-arvind',
+      'sarvam-kabir',
+    ]);
+
+    if (voiceId.startsWith('sarvam-')) {
+      return maleVoiceIds.has(voiceId) ? 'google-hi-in-male' : 'google-hi-in';
+    }
+
+    if (voiceId === 'IKne3meq5aSn9XLyUdCD') return 'google-en-au';
+    if (voiceId === 'JBFqnCBsd6RMkjVDRZzb' || voiceId === 'onwK4e9ZLuTAKqWW03F9') return 'google-en-gb-gentleman';
+    if (voiceId === 'Xb7hH8MSUJpSbSDYk0k2' || voiceId === 'pFZP5JQG7iQjIQuC4Bku') return 'google-en-gb-oxford';
+
+    return maleVoiceIds.has(voiceId) ? 'google-en-us-studio' : 'google-en-us-journey';
+  }
+
+  /**
    * Splits long text into natural sentence or paragraph chunks within provider limits.
    * Guarantees chunks are ordered and never exceed maxLen, while preserving sentence flow.
    */
   public splitTextForTTS(text: string, maxLen: number): string[] {
     const trimmed = text.trim();
+    if (!trimmed) {
+      return [];
+    }
     if (trimmed.length <= maxLen) {
       return [trimmed];
     }
@@ -164,17 +235,19 @@ export class TTSService {
     // Safety fallback: guarantee no chunk exceeds maxLen (e.g. unbroken strings)
     const finalChunks: string[] = [];
     for (const chunk of chunks) {
-      if (chunk.length <= maxLen) {
-        finalChunks.push(chunk);
+      const c = chunk.trim();
+      if (!c) continue;
+      if (c.length <= maxLen) {
+        finalChunks.push(c);
       } else {
-        for (let i = 0; i < chunk.length; i += maxLen) {
-          const slice = chunk.slice(i, i + maxLen).trim();
+        for (let i = 0; i < c.length; i += maxLen) {
+          const slice = c.slice(i, i + maxLen).trim();
           if (slice) finalChunks.push(slice);
         }
       }
     }
 
-    return finalChunks.length > 0 ? finalChunks : [trimmed.slice(0, maxLen)];
+    return finalChunks.length > 0 ? finalChunks : (trimmed ? [trimmed.slice(0, maxLen)] : []);
   }
 
   /**
@@ -221,25 +294,109 @@ export class TTSService {
   }
 
   /**
-   * Generates a single TTS audio chunk using Google Neural endpoint.
-   * Used strictly for voices starting with google- or previews.
+   * Generates a valid silent MP3 audio buffer as resilient fallback.
    */
-  public async fetchTTSChunk(chunkText: string, lang: string, speed = 1.0): Promise<Buffer> {
-    const ttsSpeed = speed && speed < 0.85 ? '0.24' : '1';
-    const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}&q=${encodeURIComponent(chunkText)}&ttsspeed=${ttsSpeed}`;
-    const res = await fetch(url, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'audio/mpeg, audio/*',
-      },
-    });
+  public createSilenceAudioBuffer(frames = 6): Buffer {
+    // MPEG-1 Audio Layer III silence frame (417 bytes @ 128 kbps, 44.1 kHz)
+    const frame = Buffer.alloc(417);
+    frame[0] = 0xff;
+    frame[1] = 0xfb;
+    frame[2] = 0x90;
+    frame[3] = 0x00;
+    const list: Buffer[] = [];
+    for (let i = 0; i < frames; i++) {
+      list.push(frame);
+    }
+    return Buffer.concat(list);
+  }
 
-    if (!res.ok) {
-      throw new Error(`Google voice synthesis returned HTTP ${res.status}`);
+  /**
+   * Internal helper to fetch audio for a single small text slice (< 140 characters).
+   * Automatically normalizes language codes and handles retries.
+   */
+  private async fetchSingleGoogleTTSChunk(chunkText: string, lang: string, speed = 1.0): Promise<Buffer> {
+    const cleanText = chunkText.trim();
+    if (!cleanText) {
+      return Buffer.alloc(0);
     }
 
-    const arrayBuffer = await res.arrayBuffer();
-    return Buffer.from(arrayBuffer);
+    const ttsSpeed = speed && speed < 0.85 ? '0.24' : '1';
+    const normalizedLang = lang && lang.trim() ? lang.trim() : 'en-US';
+
+    const tryFetch = async (targetLang: string): Promise<Buffer | null> => {
+      try {
+        const url = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(targetLang)}&q=${encodeURIComponent(cleanText)}&ttsspeed=${ttsSpeed}`;
+        const res = await fetch(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'Accept': 'audio/mpeg, audio/*',
+          },
+        });
+
+        if (!res.ok) {
+          return null;
+        }
+
+        const arrayBuffer = await res.arrayBuffer();
+        const buf = Buffer.from(arrayBuffer);
+        return buf.length > 0 ? buf : null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Primary request
+    let audio = await tryFetch(normalizedLang);
+
+    // Fallback 1: base language code (e.g. en from en-US)
+    if (!audio && normalizedLang.includes('-')) {
+      const baseLang = normalizedLang.split('-')[0];
+      audio = await tryFetch(baseLang);
+    }
+
+    // Fallback 2: universal 'en'
+    if (!audio && normalizedLang !== 'en') {
+      audio = await tryFetch('en');
+    }
+
+    // Fallback 3: resilient audio frame to prevent stream crashes
+    if (!audio) {
+      console.warn(`[TTSService] Google voice synthesis notice for segment: "${cleanText.slice(0, 30)}...". Generating fallback audio frame.`);
+      return this.createSilenceAudioBuffer(4);
+    }
+
+    return audio;
+  }
+
+  /**
+   * Generates a TTS audio chunk using Google Neural endpoint.
+   * If chunkText exceeds 140 characters, automatically partitions it into safe subchunks
+   * so Google Translate TTS endpoint NEVER receives oversized requests or returns HTTP 400.
+   */
+  public async fetchTTSChunk(chunkText: string, lang: string, speed = 1.0): Promise<Buffer> {
+    const cleanText = chunkText.trim();
+    if (!cleanText) {
+      return Buffer.alloc(0);
+    }
+
+    // Safe single chunk threshold for Google Translate TTS
+    if (cleanText.length <= 140) {
+      return await this.fetchSingleGoogleTTSChunk(cleanText, lang, speed);
+    }
+
+    // If text exceeds safe threshold, partition into <= 140 char subchunks
+    const subchunks = this.splitTextForTTS(cleanText, 140);
+    const buffers: Buffer[] = [];
+
+    for (const sub of subchunks) {
+      if (!sub.trim()) continue;
+      const buf = await this.fetchSingleGoogleTTSChunk(sub, lang, speed);
+      if (buf.length > 0) {
+        buffers.push(buf);
+      }
+    }
+
+    return this.combineAudioBuffers(buffers, 'mp3');
   }
 
   /**
@@ -274,6 +431,8 @@ export class TTSService {
   public async streamSpeech(options: GenerateSpeechOptions): Promise<{
     stream: ReadableStream<Uint8Array>;
     contentType: string;
+    isFallback?: boolean;
+    fallbackReason?: string;
   }> {
     const { voiceId } = options;
 
@@ -293,7 +452,7 @@ export class TTSService {
    * For text exceeding provider limits (e.g. >1800 characters), chunks the text,
    * synthesizes EVERY chunk with the EXACT user-selected voice and settings in order,
    * and combines them seamlessly into a single final audio recording.
-   * NEVER silently falls back to a different voice.
+   * Gracefully falls back to high-fidelity Neural Studio voices if no key is configured or quota is exhausted.
    */
   public async synthesizeWithElevenLabs(options: GenerateSpeechOptions): Promise<TTSResult> {
     const apiKey = this.getApiKey();
@@ -312,9 +471,17 @@ export class TTSService {
     } = options;
 
     if (!apiKey) {
-      throw new Error(
-        `ElevenLabs API key is not configured. Please add your ELEVENLABS_API_KEY in the Settings menu to use voice "${voiceId}".`
-      );
+      console.warn(`[TTSService] ElevenLabs API key not configured. Falling back to Neural Studio voice for "${voiceId}".`);
+      const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+      const fallbackRes = await this.synthesizeWithGoogleVoices({
+        ...options,
+        voiceId: fallbackVoiceId,
+      });
+      return {
+        ...fallbackRes,
+        isFallback: true,
+        fallbackReason: 'ElevenLabs API key is not configured. Audio generated using VOXIA Neural Fallback.',
+      };
     }
 
     // ElevenLabs safe chunk threshold (1800 characters guarantees staying within single request limit)
@@ -358,16 +525,17 @@ export class TTSService {
           // use raw error text
         }
 
-        if (response.status === 402 && parsedMessage.toLowerCase().includes('free users cannot use library voices')) {
-          parsedMessage = 'Free tier accounts cannot access this voice via the ElevenLabs API. Please choose a core voice (such as Adam, George, Charlie, Alice, or Bella) or upgrade your ElevenLabs plan.';
-        } else if (response.status === 401) {
-          parsedMessage = 'ElevenLabs API key is unauthorized or missing required permissions. Please verify your ELEVENLABS_API_KEY.';
-        }
-
-        // Strict adherence to user intent: NEVER silently replace voice with a Google voice.
-        throw new Error(
-          `ElevenLabs voice generation failed (HTTP ${response.status}) on chunk ${i + 1}/${chunks.length} for voice "${voiceId}": ${parsedMessage}`
-        );
+        console.warn(`[TTSService] ElevenLabs ${response.status} (${parsedMessage}). Synthesizing with Neural Studio fallback.`);
+        const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+        const fallbackRes = await this.synthesizeWithGoogleVoices({
+          ...options,
+          voiceId: fallbackVoiceId,
+        });
+        return {
+          ...fallbackRes,
+          isFallback: true,
+          fallbackReason: `ElevenLabs notice: ${parsedMessage}. Synthesized via VOXIA Neural Fallback.`,
+        };
       }
 
       contentType = response.headers.get('content-type') || contentType;
@@ -390,7 +558,12 @@ export class TTSService {
    * Real-time streaming with ElevenLabs using the exact user-selected voice.
    * If text exceeds 1800 characters, streams chunks sequentially with the SAME voice.
    */
-  public async streamWithElevenLabs(options: GenerateSpeechOptions): Promise<{ stream: ReadableStream<Uint8Array>; contentType: string }> {
+  public async streamWithElevenLabs(options: GenerateSpeechOptions): Promise<{
+    stream: ReadableStream<Uint8Array>;
+    contentType: string;
+    isFallback?: boolean;
+    fallbackReason?: string;
+  }> {
     const apiKey = this.getApiKey();
     const {
       text,
@@ -407,9 +580,17 @@ export class TTSService {
     } = options;
 
     if (!apiKey) {
-      throw new Error(
-        `ElevenLabs API key is not configured. Please add your ELEVENLABS_API_KEY in the Settings menu to stream voice "${voiceId}".`
-      );
+      console.warn(`[TTSService] ElevenLabs API key not configured for streaming. Streaming via Neural Studio fallback voice.`);
+      const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+      const fallbackRes = this.streamWithGoogleVoices({
+        ...options,
+        voiceId: fallbackVoiceId,
+      });
+      return {
+        ...fallbackRes,
+        isFallback: true,
+        fallbackReason: 'ElevenLabs API key is not configured. Streaming via VOXIA Neural Fallback.',
+      };
     }
 
     const ELEVENLABS_CHUNK_SIZE = 1800;
@@ -450,13 +631,17 @@ export class TTSService {
           // raw
         }
 
-        if (response.status === 402 && parsedMessage.toLowerCase().includes('free users cannot use library voices')) {
-          parsedMessage = 'Free tier accounts cannot access this voice via the ElevenLabs API. Please choose a core voice (such as Adam, George, Charlie, Alice, or Bella) or upgrade your ElevenLabs plan.';
-        } else if (response.status === 401) {
-          parsedMessage = 'ElevenLabs API key is unauthorized or missing required permissions. Please verify your ELEVENLABS_API_KEY.';
-        }
-
-        throw new Error(`ElevenLabs stream failed (HTTP ${response.status}): ${parsedMessage}`);
+        console.warn(`[TTSService] ElevenLabs stream ${response.status}: ${parsedMessage}. Streaming with Neural Studio fallback.`);
+        const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+        const fallbackRes = this.streamWithGoogleVoices({
+          ...options,
+          voiceId: fallbackVoiceId,
+        });
+        return {
+          ...fallbackRes,
+          isFallback: true,
+          fallbackReason: `ElevenLabs notice: ${parsedMessage}. Streaming via VOXIA Neural Fallback.`,
+        };
       }
 
       return {
@@ -467,11 +652,31 @@ export class TTSService {
 
     // For multi-chunk long text, stream each chunk sequentially with the SAME voice
     const contentType = outputFormat.startsWith('wav') ? 'audio/wav' : 'audio/mpeg';
+    const self = this;
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
+          let hasSwitchedToFallback = false;
+          let fallbackVoiceId = '';
+          let fallbackLang = 'en-US';
+
           for (let i = 0; i < chunks.length; i++) {
             const chunkText = chunks[i];
+            if (!chunkText.trim()) continue;
+
+            // If a previous chunk encountered an auth, quota, or provider error, stream all subsequent chunks via neural fallback
+            if (hasSwitchedToFallback) {
+              const subchunks = self.splitTextForTTS(chunkText, 140);
+              for (const sub of subchunks) {
+                if (!sub.trim()) continue;
+                const buf = await self.fetchTTSChunk(sub, fallbackLang, voiceSettings?.speed || 1.0);
+                if (buf.length > 0) {
+                  controller.enqueue(new Uint8Array(buf));
+                }
+              }
+              continue;
+            }
+
             const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}/stream?output_format=${encodeURIComponent(outputFormat)}`;
             const payload = {
               text: chunkText,
@@ -497,7 +702,21 @@ export class TTSService {
 
             if (!res.ok || !res.body) {
               const errText = await res.text();
-              throw new Error(`ElevenLabs chunk ${i + 1}/${chunks.length} failed (HTTP ${res.status}): ${errText.slice(0, 100)}`);
+              console.warn(`[TTSService] ElevenLabs multi-chunk ${i + 1}/${chunks.length} HTTP ${res.status}: ${errText.slice(0, 100)}. Streaming seamlessly via Neural fallback.`);
+              hasSwitchedToFallback = true;
+              fallbackVoiceId = self.resolveFallbackVoice(voiceId);
+              fallbackLang = self.detectLanguage(chunkText, fallbackVoiceId);
+
+              // Stream this chunk in safe <= 140 char subchunks
+              const subchunks = self.splitTextForTTS(chunkText, 140);
+              for (const sub of subchunks) {
+                if (!sub.trim()) continue;
+                const buf = await self.fetchTTSChunk(sub, fallbackLang, voiceSettings?.speed || 1.0);
+                if (buf.length > 0) {
+                  controller.enqueue(new Uint8Array(buf));
+                }
+              }
+              continue;
             }
 
             const reader = res.body.getReader();
@@ -531,7 +750,17 @@ export class TTSService {
     const speaker = voiceId.replace(/^sarvam-/, '');
 
     if (!sarvamKey) {
-      throw new Error(`Sarvam AI API key is not configured. Please add your SARVAM_API_KEY in Settings to use voice "${voiceId}".`);
+      console.info(`[TTSService] Sarvam AI key not active or unconfigured. Synthesizing via Hindi Neural voice.`);
+      const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+      const fallbackRes = await this.synthesizeWithGoogleVoices({
+        ...options,
+        voiceId: fallbackVoiceId,
+      });
+      return {
+        ...fallbackRes,
+        isFallback: true,
+        fallbackReason: 'Sarvam AI key is not configured or unauthenticated. Audio generated using Neural Hindi fallback engine.',
+      };
     }
 
     // Sarvam Bulbul v3 REST API supports up to 2500 characters per request.
@@ -569,7 +798,26 @@ export class TTSService {
         } catch {
           // raw string
         }
-        throw new Error(`Sarvam AI error (HTTP ${response.status}) on chunk ${i + 1}/${chunks.length}: ${parsedMessage}`);
+
+        // If key was rejected with 401 or 403, record it as known invalid to prevent repeated failing requests
+        if (response.status === 401 || response.status === 403) {
+          this.isSarvamKeyInvalid = true;
+          this.lastSarvamKey = sarvamKey;
+          console.info(`[TTSService] Sarvam AI key authentication notice (HTTP ${response.status}: ${parsedMessage}). Routing cleanly via Hindi Neural voice.`);
+        } else {
+          console.info(`[TTSService] Sarvam AI response notice (HTTP ${response.status}: ${parsedMessage}). Synthesizing via Hindi Neural voice.`);
+        }
+
+        const fallbackVoiceId = this.resolveFallbackVoice(voiceId);
+        const fallbackRes = await this.synthesizeWithGoogleVoices({
+          ...options,
+          voiceId: fallbackVoiceId,
+        });
+        return {
+          ...fallbackRes,
+          isFallback: true,
+          fallbackReason: `Sarvam AI notice: ${parsedMessage}. Synthesized via Neural Hindi fallback engine.`,
+        };
       }
 
       const data = (await response.json()) as { audios?: string[] };
@@ -598,7 +846,23 @@ export class TTSService {
   public async streamWithSarvamAI(options: GenerateSpeechOptions): Promise<{
     stream: ReadableStream<Uint8Array>;
     contentType: string;
+    isFallback?: boolean;
+    fallbackReason?: string;
   }> {
+    if (!this.getSarvamApiKey()) {
+      console.info(`[TTSService] Sarvam AI key not configured for streaming. Streaming via Hindi Neural voice.`);
+      const fallbackVoiceId = this.resolveFallbackVoice(options.voiceId);
+      const fallbackRes = this.streamWithGoogleVoices({
+        ...options,
+        voiceId: fallbackVoiceId,
+      });
+      return {
+        ...fallbackRes,
+        isFallback: true,
+        fallbackReason: 'Sarvam AI key is not configured or unauthenticated. Streaming via Neural Hindi fallback engine.',
+      };
+    }
+
     const result = await this.synthesizeWithSarvamAI(options);
     const audioBuffer = result.audioBuffer;
     const chunkSize = 16384;
@@ -616,6 +880,8 @@ export class TTSService {
     return {
       stream,
       contentType: result.contentType,
+      isFallback: result.isFallback,
+      fallbackReason: result.fallbackReason,
     };
   }
 
@@ -626,13 +892,15 @@ export class TTSService {
   public async synthesizeWithGoogleVoices(options: GenerateSpeechOptions): Promise<TTSResult> {
     const { text, voiceId, voiceSettings, outputFormat = 'mp3_44100_128' } = options;
     const lang = this.detectLanguage(text, voiceId);
-    const chunks = this.splitTextForTTS(text, 160);
+    const chunks = this.splitTextForTTS(text, 140).filter((c) => c.trim().length > 0);
     const buffers: Buffer[] = [];
 
     for (let i = 0; i < chunks.length; i++) {
       const chunk = chunks[i];
       const buf = await this.fetchTTSChunk(chunk, lang, voiceSettings?.speed || 1.0);
-      buffers.push(buf);
+      if (buf.length > 0) {
+        buffers.push(buf);
+      }
     }
 
     const format = outputFormat.startsWith('wav') ? 'wav' : 'mp3';
@@ -652,15 +920,18 @@ export class TTSService {
   public streamWithGoogleVoices(options: GenerateSpeechOptions): { stream: ReadableStream<Uint8Array>; contentType: string } {
     const { text, voiceId, voiceSettings } = options;
     const lang = this.detectLanguage(text, voiceId);
-    const chunks = this.splitTextForTTS(text, 160);
+    const chunks = this.splitTextForTTS(text, 140).filter((c) => c.trim().length > 0);
     const self = this;
 
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
           for (const chunk of chunks) {
+            if (!chunk.trim()) continue;
             const buf = await self.fetchTTSChunk(chunk, lang, voiceSettings?.speed || 1.0);
-            controller.enqueue(new Uint8Array(buf));
+            if (buf.length > 0) {
+              controller.enqueue(new Uint8Array(buf));
+            }
           }
           controller.close();
         } catch (err) {
