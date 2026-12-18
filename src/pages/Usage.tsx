@@ -116,8 +116,8 @@ export const Usage: React.FC<UsageProps> = ({ usage, onNavigate, onRefreshUsage,
             <Calendar className="w-4 h-4 text-cyan-400" />
             <span>Quota resets automatically on:</span>
             <strong className="text-slate-200">
-              {usage?.resetDate
-                ? new Date(usage.resetDate).toLocaleDateString([], {
+              {usage?.nextResetDate
+                ? new Date(usage.nextResetDate).toLocaleDateString([], {
                     month: 'long',
                     day: 'numeric',
                     year: 'numeric',
@@ -227,7 +227,13 @@ export const Usage: React.FC<UsageProps> = ({ usage, onNavigate, onRefreshUsage,
               </ul>
             </div>
             <button
-              onClick={() => alert('Tier upgrades are automatically billed via your cloud workspace.')}
+              onClick={() =>
+                addToast?.({
+                  type: 'info',
+                  title: 'Scale Plan',
+                  message: 'Tier upgrades are automatically managed via your workspace.',
+                })
+              }
               className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition-colors"
             >
               Upgrade to Scale

@@ -50,7 +50,11 @@ export const History: React.FC<HistoryProps> = ({
       audioEl?.pause();
       const nextAudio = new Audio(gen.audioUrl);
       nextAudio.onended = () => setPlayingId(null);
-      nextAudio.play().catch(console.warn);
+      nextAudio.onerror = () => setPlayingId(null);
+      nextAudio.play().catch((err) => {
+        console.warn('History playback failed:', err);
+        setPlayingId(null);
+      });
       setAudioEl(nextAudio);
       setPlayingId(gen.id);
       onPlayAudio(gen.audioUrl);

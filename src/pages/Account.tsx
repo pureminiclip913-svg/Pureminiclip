@@ -85,8 +85,8 @@ export const Account: React.FC<AccountProps> = ({ usage, onNavigate }) => {
             <div className="p-4 rounded-xl bg-slate-900/60 border border-slate-800">
               <span className="text-xs text-slate-400">Next Billing Cycle</span>
               <div className="text-lg font-bold text-white font-mono mt-1">
-                {usage?.resetDate
-                  ? new Date(usage.resetDate).toLocaleDateString([], {
+                {usage?.nextResetDate
+                  ? new Date(usage.nextResetDate).toLocaleDateString([], {
                       month: 'short',
                       day: 'numeric',
                     })

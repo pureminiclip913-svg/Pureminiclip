@@ -288,6 +288,8 @@ app.post('/api/settings/test-sarvam-key', async (req: Request, res: Response) =>
     if (checkRes.ok) {
       if (save) {
         EnvLoader.saveKey('SARVAM_API_KEY', keyToTest.trim());
+        ttsService.clearSarvamQuotaState();
+        clearPreviewCache();
       }
       res.status(200).json({
         success: true,
@@ -312,10 +314,6 @@ app.post('/api/settings/test-sarvam-key', async (req: Request, res: Response) =>
         }
       } catch {
         if (errorText) friendlyMessage = errorText.slice(0, 120);
-      }
-
-      if (save) {
-        EnvLoader.saveKey('SARVAM_API_KEY', keyToTest.trim());
       }
 
       res.status(200).json({
@@ -405,7 +403,25 @@ app.post('/api/settings/save-sarvam-key', async (req: Request, res: Response) =>
   }
 });
 
-// 5. Mount core API routes
+// 6. Remove Sarvam AI key endpoint
+app.post('/api/settings/remove-sarvam-key', (_req: Request, res: Response) => {
+  try {
+    EnvLoader.removeKey('SARVAM_API_KEY');
+    ttsService.clearSarvamQuotaState();
+    clearPreviewCache();
+    res.status(200).json({
+      success: true,
+      message: 'Sarvam AI API key removed successfully.',
+    });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Failed to remove Sarvam AI API key.',
+    });
+  }
+});
+
+// 7. Mount core API routes
 app.use('/api/tts', ttsRouter);
 app.use('/api/voices', voicesRouter);
 app.use('/api/generations', generationsRouter);

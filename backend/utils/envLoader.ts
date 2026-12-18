@@ -75,46 +75,82 @@ export class EnvLoader {
     }
   }
 
+  public static removeKey(keyName: string): void {
+    delete process.env[keyName];
+
+    const filesToUpdate = this.getCandidateFiles();
+    for (const filePath of filesToUpdate) {
+      try {
+        if (!fs.existsSync(filePath)) continue;
+        const content = fs.readFileSync(filePath, 'utf-8');
+        const regex = new RegExp(`^${keyName}=.*(?:\\r?\\n)?`, 'gm');
+        const updated = content.replace(regex, '');
+        if (updated !== content) {
+          fs.writeFileSync(filePath, updated, 'utf-8');
+        }
+        const stat = fs.statSync(filePath);
+        this.lastMtimes.set(filePath, stat.mtimeMs);
+      } catch (err) {
+        console.warn(`[EnvLoader] Failed to remove key ${keyName} from ${filePath}:`, err);
+      }
+    }
+
+    try {
+      const jsonPath = path.resolve(process.cwd(), 'data', 'keys.json');
+      if (fs.existsSync(jsonPath)) {
+        const currentData: Record<string, string> = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
+        if (keyName in currentData) {
+          delete currentData[keyName];
+          fs.writeFileSync(jsonPath, JSON.stringify(currentData, null, 2), 'utf-8');
+        }
+        const stat = fs.statSync(jsonPath);
+        this.lastMtimes.set(jsonPath, stat.mtimeMs);
+      }
+    } catch (err) {
+      console.warn(`[EnvLoader] Failed to remove key ${keyName} from data/keys.json:`, err);
+    }
+  }
+
   public static refreshEnv(force = false): boolean {
     let hasChanges = false;
     const candidates = this.getCandidateFiles();
+    const envDefinedKeys = new Set<string>();
+    const envValues = new Map<string, string>();
 
+    // Track keys defined in explicit env files so stale data/keys.json never overrides them
     for (const filePath of candidates) {
       try {
         if (!fs.existsSync(filePath)) continue;
         const stat = fs.statSync(filePath);
         if (!stat.isFile()) continue;
 
-        const lastMtime = this.lastMtimes.get(filePath) || 0;
-        if (!force && stat.mtimeMs <= lastMtime) {
-          continue;
-        }
-
-        this.lastMtimes.set(filePath, stat.mtimeMs);
         const content = fs.readFileSync(filePath, 'utf-8');
         const parsed = dotenv.parse(content);
 
         for (const [key, rawVal] of Object.entries(parsed)) {
           if (typeof rawVal === 'string') {
             const trimmed = rawVal.trim();
-            // Don't override with empty or placeholder values
             if (
               trimmed.length > 0 &&
               trimmed !== 'YOUR_SARVAM_API_KEY' &&
-              trimmed !== 'MY_SARVAM_API_KEY' &&
-              process.env[key] !== trimmed
+              trimmed !== 'MY_SARVAM_API_KEY'
             ) {
-              process.env[key] = trimmed;
-              hasChanges = true;
+              envDefinedKeys.add(key);
+              envValues.set(key, trimmed);
             }
           }
+        }
+
+        const lastMtime = this.lastMtimes.get(filePath) || 0;
+        if (force || stat.mtimeMs > lastMtime) {
+          this.lastMtimes.set(filePath, stat.mtimeMs);
         }
       } catch (err) {
         console.warn(`[EnvLoader] Error reading ${filePath}:`, err);
       }
     }
 
-    // Check data/keys.json for persistent credentials
+    // 1. Load data/keys.json first as a fallback only for keys not defined in .env / env/keys.env
     try {
       const jsonPath = path.resolve(process.cwd(), 'data', 'keys.json');
       if (fs.existsSync(jsonPath)) {
@@ -125,6 +161,7 @@ export class EnvLoader {
           const raw = fs.readFileSync(jsonPath, 'utf-8');
           const data = JSON.parse(raw);
           for (const [key, val] of Object.entries(data)) {
+            if (envDefinedKeys.has(key)) continue;
             if (typeof val === 'string') {
               const trimmed = val.trim();
               if (
@@ -142,6 +179,14 @@ export class EnvLoader {
       }
     } catch (err) {
       console.warn('[EnvLoader] Error reading data/keys.json:', err);
+    }
+
+    // 2. Apply explicit env file keys with highest priority
+    for (const [key, trimmed] of envValues.entries()) {
+      if (process.env[key] !== trimmed) {
+        process.env[key] = trimmed;
+        hasChanges = true;
+      }
     }
 
     return hasChanges;

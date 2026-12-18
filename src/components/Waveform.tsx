@@ -116,9 +116,10 @@ export const Waveform: React.FC<WaveformProps> = ({
 
       if (isPlaying) {
         animationFrameRef.current = requestAnimationFrame(render);
-      } else {
+      } else if (animationFrameRef.current !== null) {
         // Draw resting state once
-        cancelAnimationFrame(animationFrameRef.current!);
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
       }
     };
 

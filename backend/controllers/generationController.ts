@@ -56,9 +56,9 @@ export async function deleteGeneration(req: Request, res: Response, next: NextFu
       return;
     }
 
-    // Delete audio file from storage
-    if (generation.audioFileName) {
-      await storageService.deleteAudio(generation.audioFileName);
+    // Delete audio file from storage by unique generation ID
+    if (generation.id) {
+      await storageService.deleteAudio(generation.id);
     }
 
     await databaseService.deleteGeneration(id);
@@ -76,8 +76,8 @@ export async function clearAllGenerations(req: Request, res: Response, next: Nex
   try {
     const generations = await databaseService.getGenerations();
     for (const gen of generations) {
-      if (gen.audioFileName) {
-        await storageService.deleteAudio(gen.audioFileName);
+      if (gen.id) {
+        await storageService.deleteAudio(gen.id);
       }
       await databaseService.deleteGeneration(gen.id);
     }

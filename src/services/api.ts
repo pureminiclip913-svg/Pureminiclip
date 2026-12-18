@@ -30,17 +30,31 @@ class ApiService {
     };
 
     const res = await fetch(url, { ...options, headers });
-    const data = await res.json();
+    const rawText = await res.text();
+    let data: any = null;
+    if (rawText) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
 
-    if (!res.ok || data.success === false) {
-      const errorMsg = data?.error?.message || data?.message || `Request failed (${res.status})`;
+    if (!res.ok || data?.success === false) {
+      const fallbackMsg =
+        res.status === 429
+          ? 'The server proxy rate limit was temporarily reached (429). Please wait a few seconds and try again.'
+          : res.status === 502 || res.status === 503 || res.status === 504
+          ? `Server temporarily unavailable (${res.status}). Please try again in a moment.`
+          : `Request failed (${res.status})`;
+      const errorMsg = data?.error?.message || data?.message || fallbackMsg;
       const error: any = new Error(errorMsg);
       error.code = data?.error?.code || 'API_ERROR';
       error.status = res.status;
       throw error;
     }
 
-    return data as T;
+    return (data ?? {}) as T;
   }
 
   // Health

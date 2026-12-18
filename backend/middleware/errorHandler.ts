@@ -32,11 +32,11 @@ export function errorHandler(err: any, req: Request, res: Response, next: NextFu
   let message = err.message || 'An unexpected server error occurred.';
   const sarvamKey = process.env.SARVAM_API_KEY;
   if (sarvamKey && sarvamKey.length > 5) {
-    message = message.replace(new RegExp(sarvamKey, 'g'), '[REDACTED_API_KEY]');
+    message = message.split(sarvamKey).join('[REDACTED_API_KEY]');
   }
   const mithiToken = process.env.MITHI_WORKER_TOKEN;
   if (mithiToken && mithiToken.length > 5) {
-    message = message.replace(new RegExp(mithiToken, 'g'), '[REDACTED_TOKEN]');
+    message = message.split(mithiToken).join('[REDACTED_TOKEN]');
   }
 
   console.error(`[API Error ${statusCode}] [${errorCode}]: ${message}`);
