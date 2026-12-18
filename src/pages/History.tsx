@@ -58,9 +58,10 @@ export const History: React.FC<HistoryProps> = ({
   };
 
   const handleDownload = (gen: Generation) => {
+    const ext = gen.format === 'wav' ? 'wav' : gen.format === 'raw' ? 'raw' : 'mp3';
     const link = document.createElement('a');
     link.href = gen.audioUrl;
-    link.download = gen.audioFileName || `voxia_${gen.id}.mp3`;
+    link.download = gen.audioFileName || `voxia_${gen.id}.${ext}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

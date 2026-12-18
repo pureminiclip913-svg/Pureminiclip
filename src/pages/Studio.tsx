@@ -21,7 +21,7 @@ import {
 import { TextEditor } from '../components/TextEditor';
 import { VoiceSelector } from '../components/VoiceSelector';
 import { SettingsPanel, AVAILABLE_MODELS } from '../components/SettingsPanel';
-import { GenerationButton, GenerationStatus } from '../components/GenerationButton';
+import { GenerationButton, GenerationStatus, GenerationProgress } from '../components/GenerationButton';
 import { AudioPlayer } from '../components/AudioPlayer';
 import { api } from '../services/api';
 
@@ -34,7 +34,6 @@ interface StudioProps {
   onGenerationComplete: (gen: Generation) => void;
   addToast: (toast: Omit<ToastNotification, 'id'>) => void;
   onOpenSarvamModal?: () => void;
-  onOpenElevenLabsModal?: () => void;
 }
 
 const DEFAULT_SETTINGS: VoiceSettings = {
@@ -54,21 +53,31 @@ export const Studio: React.FC<StudioProps> = ({
   onGenerationComplete,
   addToast,
   onOpenSarvamModal,
-  onOpenElevenLabsModal,
 }) => {
   const [text, setText] = useState<string>(
     activeProject?.text ||
       'In the quiet moments before dawn, the world holds its breath. VOXIA AI brings depth and warmth to every spoken syllable, turning narrative concepts into auditory experiences that resonate.'
   );
   const [selectedModel, setSelectedModel] = useState<string>(
-    activeProject?.modelId || 'eleven_multilingual_v2'
+    activeProject?.modelId === 'google_neural_tts' ||
+      activeProject?.modelId === 'bulbul:v3' ||
+      activeProject?.modelId === 'mithi_v1_edge'
+      ? activeProject.modelId
+      : selectedVoiceId.startsWith('google-')
+      ? 'google_neural_tts'
+      : selectedVoiceId.startsWith('mithi-hi-')
+      ? 'mithi_v1_edge'
+      : 'bulbul:v3'
   );
   const [settings, setSettings] = useState<VoiceSettings>(
     activeProject?.settings || DEFAULT_SETTINGS
   );
-  const [outputFormat, setOutputFormat] = useState<string>('mp3_44100_128');
+  const [outputFormat, setOutputFormat] = useState<string>(
+    selectedVoiceId.startsWith('mithi-hi-') ? 'wav_24000_16' : 'mp3_44100_128'
+  );
   const [isStreamMode, setIsStreamMode] = useState<boolean>(false);
   const [generationStatus, setGenerationStatus] = useState<GenerationStatus>('idle');
+  const [generationProgress, setGenerationProgress] = useState<GenerationProgress | null>(null);
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const [lastGeneration, setLastGeneration] = useState<Generation | null>(null);
   const [showMobileSettings, setShowMobileSettings] = useState<boolean>(false);
@@ -78,10 +87,30 @@ export const Studio: React.FC<StudioProps> = ({
     if (activeProject) {
       setText(activeProject.text);
       if (activeProject.voiceId) onSelectVoice(activeProject.voiceId);
-      if (activeProject.modelId) setSelectedModel(activeProject.modelId);
+      if (
+        activeProject.modelId === 'google_neural_tts' ||
+        activeProject.modelId === 'bulbul:v3' ||
+        activeProject.modelId === 'mithi_v1_edge'
+      ) {
+        setSelectedModel(activeProject.modelId);
+      }
       if (activeProject.settings) setSettings(activeProject.settings);
     }
   }, [activeProject]);
+
+  // Keep active model and native format synced with selected voice provider
+  useEffect(() => {
+    if (selectedVoiceId.startsWith('google-')) {
+      setSelectedModel('google_neural_tts');
+      setOutputFormat((prev) => (prev === 'wav_24000_16' ? 'mp3_44100_128' : prev));
+    } else if (selectedVoiceId.startsWith('mithi-hi-')) {
+      setSelectedModel('mithi_v1_edge');
+      setOutputFormat('wav_24000_16');
+    } else if (selectedVoiceId.startsWith('sarvam-')) {
+      setSelectedModel('bulbul:v3');
+      setOutputFormat((prev) => (prev === 'wav_24000_16' ? 'mp3_44100_128' : prev));
+    }
+  }, [selectedVoiceId]);
 
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || voices[0];
 
@@ -96,14 +125,22 @@ export const Studio: React.FC<StudioProps> = ({
       return;
     }
 
+    const chunkUnit = selectedVoiceId.startsWith('sarvam-')
+      ? 2400
+      : selectedVoiceId.startsWith('mithi-hi-')
+      ? 500
+      : 185;
+    const estimatedBatches = Math.max(1, Math.ceil(trimmed.length / chunkUnit));
+
     if (useStreaming) {
       // Real-time chunked streaming
       setGenerationStatus('streaming');
+      setGenerationProgress(estimatedBatches > 1 ? { percent: 0, completedChunks: 0, totalChunks: estimatedBatches } : null);
       if (trimmed.length > 2000) {
         addToast({
           type: 'info',
           title: 'Streaming Long Script',
-          message: `Generating ${trimmed.length} characters in seamless chunks using voice "${selectedVoice?.name || 'Selected Voice'}".`,
+          message: `Generating ${trimmed.length.toLocaleString()} characters in ${estimatedBatches} seamless batches using voice "${selectedVoice?.name || 'Selected Voice'}".`,
         });
       } else {
         addToast({
@@ -125,27 +162,29 @@ export const Studio: React.FC<StudioProps> = ({
           outputFormat,
           projectId: activeProject?.id,
         },
-        (chunk, totalBytes) => {
-          // Streaming progress callback
+        (_chunk, _totalBytes) => {
+          // Streaming chunk received
         },
-        (audioBlob, audioUrl, meta) => {
+        (_audioBlob, audioUrl, meta) => {
           setActiveAudioUrl(audioUrl);
           setGenerationStatus('ready');
+          setGenerationProgress(null);
 
           const today = new Date().toISOString().split('T')[0];
-          const ext = outputFormat.startsWith('wav') ? 'wav' : 'mp3';
+          const isMithi = selectedVoiceId.startsWith('mithi-hi-');
+          const ext = meta?.format || (isMithi || outputFormat.startsWith('wav') ? 'wav' : 'mp3');
           const newGen: Generation = {
-            id: `stream_${Date.now()}`,
+            id: meta?.generationId || `stream_${Date.now()}`,
             text: trimmed,
             voiceId: selectedVoiceId,
-            voiceName: selectedVoice?.name || 'AI Voice',
-            modelId: selectedModel,
+            voiceName: meta?.voiceName || selectedVoice?.name || 'AI Voice',
+            modelId: meta?.modelId || selectedModel,
             audioUrl,
-            audioFileName: `voxia-tts-${today}.${ext}`,
+            audioFileName: meta?.downloadFilename || `voxia-tts-${today}.${ext}`,
             format: ext,
-            characterCount: trimmed.length,
-            wordCount: trimmed.split(/\s+/).length,
-            durationSeconds: Math.max(1, Math.round((trimmed.split(/\s+/).length / 140) * 60)),
+            characterCount: meta?.characterCount || trimmed.length,
+            wordCount: meta?.wordCount || trimmed.split(/\s+/).length,
+            durationSeconds: meta?.durationSeconds || Math.max(1, Math.round((trimmed.split(/\s+/).length / 140) * 60)),
             createdAt: new Date().toISOString(),
             status: 'completed',
             settings,
@@ -173,41 +212,52 @@ export const Studio: React.FC<StudioProps> = ({
         },
         (err) => {
           setGenerationStatus('error');
+          setGenerationProgress(null);
           console.error('Streaming error:', err);
           addToast({
             type: 'error',
             title: 'Streaming Synthesis Failed',
             message: err.message || `Failed to stream speech with voice "${selectedVoice?.name || selectedVoiceId}".`,
           });
+        },
+        (progressInfo) => {
+          setGenerationProgress(progressInfo);
         }
       );
     } else {
       // Standard buffered generation
       setGenerationStatus('generating');
+      setGenerationProgress(estimatedBatches > 1 ? { percent: 0, completedChunks: 0, totalChunks: estimatedBatches } : null);
       if (trimmed.length > 2000) {
         addToast({
           type: 'info',
           title: 'Processing Long Script',
-          message: `Script contains ${trimmed.length.toLocaleString()} characters. Synthesizing ${Math.ceil(trimmed.length / 1800)} seamless batches with voice "${selectedVoice?.name || 'Selected Voice'}"...`,
+          message: `Script contains ${trimmed.length.toLocaleString()} characters. Synthesizing ${estimatedBatches} seamless batches with voice "${selectedVoice?.name || 'Selected Voice'}"...`,
         });
       }
 
       try {
-        const gen = await api.generateTTS({
-          text: trimmed,
-          voiceId: selectedVoiceId,
-          modelId: selectedModel,
-          stability: settings.stability,
-          similarity: settings.similarity_boost,
-          style: settings.style,
-          speed: settings.speed,
-          outputFormat,
-          projectId: activeProject?.id,
-        });
+        const gen = await api.generateTTS(
+          {
+            text: trimmed,
+            voiceId: selectedVoiceId,
+            modelId: selectedModel,
+            stability: settings.stability,
+            similarity: settings.similarity_boost,
+            style: settings.style,
+            speed: settings.speed,
+            outputFormat,
+            projectId: activeProject?.id,
+          },
+          (progressInfo) => {
+            setGenerationProgress(progressInfo);
+          }
+        );
 
         setActiveAudioUrl(gen.audioUrl);
         setLastGeneration(gen);
         setGenerationStatus('ready');
+        setGenerationProgress(null);
         onGenerationComplete(gen);
 
         if (gen.isFallback) {
@@ -218,16 +268,20 @@ export const Studio: React.FC<StudioProps> = ({
           });
         } else {
           const isSarvam = selectedVoiceId.startsWith('sarvam-');
+          const isMithi = selectedVoiceId.startsWith('mithi-hi-');
           addToast({
             type: 'success',
             title: 'Audio Generated',
-            message: isSarvam
+            message: isMithi
+              ? `Voice "${gen.voiceName}" synthesized locally via Mithi v1 Edge (24 kHz WAV, no credits used).`
+              : isSarvam
               ? `Voice "${gen.voiceName}" synthesized successfully with Sarvam Bulbul v3 (${gen.characterCount.toLocaleString()} chars).`
               : `Voice "${gen.voiceName}" synthesized successfully (${gen.characterCount.toLocaleString()} characters).`,
           });
         }
       } catch (err: any) {
         setGenerationStatus('error');
+        setGenerationProgress(null);
         addToast({
           type: 'error',
           title: 'Generation Failed',
@@ -266,23 +320,12 @@ export const Studio: React.FC<StudioProps> = ({
             )}
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Generate lifelike conversational audio and voiceovers powered by ElevenLabs & Sarvam AI neural models.
+            Generate lifelike conversational audio and voiceovers powered by Sarvam AI, Mithi v1 Edge & Google Neural models.
           </p>
         </div>
 
         {/* Header Action Buttons */}
         <div className="flex flex-wrap items-center gap-2.5">
-          {onOpenElevenLabsModal && (
-            <button
-              id="btn-studio-elevenlabs-key"
-              type="button"
-              onClick={onOpenElevenLabsModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 hover:border-cyan-500/50 transition-all"
-            >
-              <Key className="w-3.5 h-3.5 text-cyan-400" />
-              <span>ElevenLabs Key</span>
-            </button>
-          )}
 
           {onOpenSarvamModal && (
             <button
@@ -328,7 +371,6 @@ export const Studio: React.FC<StudioProps> = ({
                 selectedVoiceId={selectedVoiceId}
                 onSelectVoice={onSelectVoice}
                 onOpenSarvamModal={onOpenSarvamModal}
-                onOpenElevenLabsModal={onOpenElevenLabsModal}
               />
             </div>
 
@@ -362,6 +404,7 @@ export const Studio: React.FC<StudioProps> = ({
             isStreamMode={isStreamMode}
             onToggleStreamMode={setIsStreamMode}
             characterCount={text.length}
+            progress={generationProgress}
           />
 
           {/* Custom Audio Player with real Web Audio API Waveform */}

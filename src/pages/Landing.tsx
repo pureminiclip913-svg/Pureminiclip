@@ -139,7 +139,7 @@ export const Landing: React.FC<LandingProps> = ({
         <div className="max-w-4xl mx-auto text-center space-y-6">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-900/80 border border-slate-800 text-xs text-cyan-400 shadow-sm">
             <Radio className="w-3.5 h-3.5 animate-pulse text-cyan-400" />
-            <span>Next-Gen ElevenLabs Speech Engine</span>
+            <span>Next-Gen Neural Speech Engine</span>
           </div>
 
           <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[1.1]">
@@ -301,7 +301,7 @@ export const Landing: React.FC<LandingProps> = ({
             </div>
             <h3 className="font-bold text-slate-100 text-base">Multilingual & Accents</h3>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Eleven v3 and Multilingual v2 models support over 70 languages with native emotional intonations, local accents, and consistent timbre across tongues.
+              Sarvam Bulbul v3, Mithi v1 Edge, and Google Neural models support English, Hindi, and 10+ Indic languages with native emotional intonations, local accents, and consistent timbre.
             </p>
           </div>
         </div>
@@ -344,7 +344,7 @@ export const Landing: React.FC<LandingProps> = ({
           <div className="p-5 rounded-xl bg-[#0c101a] border border-slate-800 space-y-2">
             <h4 className="font-semibold text-sm text-slate-200">How is audio synthesized in VOXIA AI?</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              VOXIA AI connects via a secure server proxy to the ElevenLabs REST & streaming synthesis API. Your requests are processed server-side so credentials remain 100% hidden and secure.
+              VOXIA AI connects via a secure server proxy to Sarvam AI Bulbul v3, Mithi v1 Edge open-source local inference, and Google Neural TTS synthesis engines. Your requests are processed server-side so credentials remain 100% hidden and secure.
             </p>
           </div>
           <div className="p-5 rounded-xl bg-[#0c101a] border border-slate-800 space-y-2">
@@ -354,9 +354,9 @@ export const Landing: React.FC<LandingProps> = ({
             </p>
           </div>
           <div className="p-5 rounded-xl bg-[#0c101a] border border-slate-800 space-y-2">
-            <h4 className="font-semibold text-sm text-slate-200">How do I configure my ElevenLabs API key?</h4>
+            <h4 className="font-semibold text-sm text-slate-200">How do I configure my Sarvam AI API key?</h4>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Set <code className="text-cyan-400 bg-slate-900 px-1 py-0.5 rounded">ELEVENLABS_API_KEY</code> in your backend <code className="text-cyan-400 bg-slate-900 px-1 py-0.5 rounded">.env</code> file, or test key connectivity directly inside the app's Settings page.
+              Set <code className="text-cyan-400 bg-slate-900 px-1 py-0.5 rounded">SARVAM_API_KEY</code> in your backend <code className="text-cyan-400 bg-slate-900 px-1 py-0.5 rounded">.env</code> file, or test key connectivity directly inside the app's Settings page.
             </p>
           </div>
         </div>
@@ -373,7 +373,7 @@ export const Landing: React.FC<LandingProps> = ({
             <span>— Advanced Neural Voice Studio</span>
           </div>
           <div>
-            Built with React, Express, Web Audio API & ElevenLabs Architecture.
+            Built with React, Express, Web Audio API & Neural Voice Architecture.
           </div>
         </div>
       </footer>

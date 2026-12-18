@@ -3,7 +3,6 @@ import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
-import { createServer as createViteServer } from 'vite';
 
 import ttsRouter from './backend/routes/tts.js';
 import voicesRouter from './backend/routes/voices.js';
@@ -13,11 +12,11 @@ import usageRouter from './backend/routes/usage.js';
 
 import { storageService } from './backend/services/storageService.js';
 import { ttsService } from './backend/services/ttsService.js';
-import { voiceService } from './backend/services/voiceService.js';
 import { rateLimiter } from './backend/middleware/rateLimit.js';
 import { errorHandler } from './backend/middleware/errorHandler.js';
 import { EnvLoader } from './backend/utils/envLoader.js';
 import { clearPreviewCache } from './backend/controllers/voiceController.js';
+import { mithiWorkerManager } from './backend/services/mithiWorkerManager.js';
 
 dotenv.config();
 EnvLoader.refreshEnv();
@@ -30,6 +29,13 @@ function parsePort(): number {
   }
   if (process.env.PORT) {
     const val = parseInt(process.env.PORT, 10);
+    const nginxPort = process.env.NGINX_PORT ? parseInt(process.env.NGINX_PORT, 10) : NaN;
+    if (!isNaN(val) && (isNaN(nginxPort) || val !== nginxPort)) {
+      return val;
+    }
+  }
+  if (process.env.DEFAULT_APP_PORT) {
+    const val = parseInt(process.env.DEFAULT_APP_PORT, 10);
     if (!isNaN(val)) return val;
   }
   return 3000;
@@ -44,6 +50,7 @@ function parseHost(): string {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = parsePort();
 const HOST = parseHost();
 
@@ -73,6 +80,9 @@ app.use(
     credentials: false, // The app does not use cookies; disabling avoids browser CORS rejection when origin is null
     exposedHeaders: [
       'Content-Type',
+      'Content-Length',
+      'Content-Range',
+      'Accept-Ranges',
       'Content-Disposition',
       'X-Voxia-Streaming',
       'X-Generation-Id',
@@ -92,186 +102,158 @@ app.use(
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
-app.use(rateLimiter);
+app.use('/api', rateLimiter);
 
 // 1. Health check endpoint
-app.get('/api/health', (req: Request, res: Response) => {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  const hasValidApiKey = Boolean(apiKey && apiKey.trim().length > 5 && apiKey !== 'MY_ELEVENLABS_API_KEY');
+app.get('/api/health', async (req: Request, res: Response) => {
   const sarvamKey = process.env.SARVAM_API_KEY;
   const hasValidSarvamKey = Boolean(sarvamKey && sarvamKey.trim().length > 5 && sarvamKey !== 'MY_SARVAM_API_KEY');
+  const mithiHealth = await mithiWorkerManager.getHealth();
 
   res.status(200).json({
     status: 'ok',
     service: 'VOXIA AI Audio Engine',
     version: '1.0.0',
     timestamp: new Date().toISOString(),
-    elevenlabsConfigured: hasValidApiKey,
     sarvamConfigured: hasValidSarvamKey,
+    mithiConfigured: true,
+    mithiStatus: mithiHealth.status,
+    mithiModelLoaded: mithiHealth.modelLoaded,
     frontendUrl: configuredFrontendUrl,
     environment: process.env.NODE_ENV || 'development',
   });
 });
 
-// 2. Ephemeral in-memory audio serving with HTTP 206 Range support (zero disk dependencies)
+app.get('/api/settings/mithi-status', async (_req: Request, res: Response) => {
+  const health = await mithiWorkerManager.getHealth();
+  res.status(200).json({
+    success: true,
+    ...health,
+  });
+});
+
+// 2. Hybrid in-memory / disk-spill audio serving with HTTP 206 Range support
 app.get('/api/audio/:fileName', (req: Request, res: Response) => {
-  const { fileName } = req.params;
-  const safeFileName = path.basename(fileName);
-  const cached = storageService.getAudioBuffer(safeFileName);
+  try {
+    const { fileName } = req.params;
+    const safeFileName = path.basename(fileName);
+    const entry = storageService.getAudioEntry(safeFileName);
 
-  if (!cached) {
-    res.status(404).json({
-      success: false,
-      error: { code: 'AUDIO_NOT_FOUND', message: 'Audio file not found or session has expired.' },
-    });
-    return;
-  }
+    if (!entry) {
+      res.status(404).json({
+        success: false,
+        error: { code: 'AUDIO_NOT_FOUND', message: 'Audio file not found or session has expired.' },
+      });
+      return;
+    }
 
-  const { buffer, contentType } = cached;
-  const fileSize = buffer.length;
-  const range = req.headers.range;
+    const { buffer, filePath, sizeBytes: fileSize, contentType } = entry;
+    const range = req.headers.range;
 
-  if (range) {
-    const parts = range.replace(/bytes=/, '').split('-');
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-    const chunksize = end - start + 1;
-    const sliced = buffer.subarray(start, end + 1);
+    if (range && fileSize > 0) {
+      const match = /^bytes=(\d*)-(\d*)$/i.exec(range.trim());
+      if (!match) {
+        res.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
 
-    res.writeHead(206, {
-      'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-      'Accept-Ranges': 'bytes',
-      'Content-Length': chunksize,
-      'Content-Type': contentType,
-    });
-    res.end(sliced);
-  } else {
+      let start: number;
+      let end: number;
+      if (match[1] === '' && match[2] !== '') {
+        const suffixLen = parseInt(match[2], 10);
+        start = Math.max(0, fileSize - suffixLen);
+        end = fileSize - 1;
+      } else if (match[1] !== '') {
+        start = parseInt(match[1], 10);
+        end = match[2] !== '' ? Math.min(parseInt(match[2], 10), fileSize - 1) : fileSize - 1;
+      } else {
+        res.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+
+      if (isNaN(start) || isNaN(end) || start < 0 || start >= fileSize || start > end) {
+        res.status(416).set('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+
+      const chunksize = end - start + 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunksize,
+        'Content-Type': contentType,
+        'Cache-Control': 'public, max-age=3600',
+      });
+
+      if (buffer) {
+        res.end(buffer.subarray(start, end + 1));
+      } else if (filePath) {
+        const rs = fs.createReadStream(filePath, { start, end, highWaterMark: 256 * 1024 });
+        rs.on('error', () => {
+          if (!res.writableEnded) res.destroy();
+        });
+        rs.pipe(res);
+      } else {
+        res.end();
+      }
+      return;
+    }
+
     res.writeHead(200, {
       'Content-Length': fileSize,
       'Content-Type': contentType,
       'Accept-Ranges': 'bytes',
       'Cache-Control': 'public, max-age=3600',
     });
-    res.end(buffer);
-  }
-});
 
-// 3. API key validation/test endpoint
-app.post('/api/settings/test-key', async (req: Request, res: Response) => {
-  const { apiKey } = req.body || {};
-  const keyToTest = apiKey || process.env.ELEVENLABS_API_KEY;
+    if (filePath && !buffer) {
+      const rs = fs.createReadStream(filePath, { highWaterMark: 256 * 1024 });
+      rs.on('error', () => {
+        if (!res.writableEnded) res.destroy();
+      });
+      rs.pipe(res);
+      return;
+    }
 
-  if (!keyToTest || keyToTest.trim().length === 0) {
-    res.status(400).json({
-      success: false,
-      message: 'No API key provided to test.',
-    });
-    return;
-  }
+    if (!buffer) {
+      res.end();
+      return;
+    }
 
-  try {
-    const checkRes = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
-      headers: { 'xi-api-key': keyToTest.trim() },
-    });
+    if (fileSize <= 4 * 1024 * 1024) {
+      res.end(buffer);
+      return;
+    }
 
-    if (checkRes.ok) {
-      const data = await checkRes.json() as any;
-      res.status(200).json({
-        success: true,
-        valid: true,
-        tier: data.tier || 'active',
-        characterLimit: data.character_limit,
-        characterCount: data.character_count,
-        status: data.status,
+    // Stream large buffers in 512 KB slices to avoid memory spikes
+    const SLICE_SIZE = 512 * 1024;
+    let offset = 0;
+    const writeNext = () => {
+      while (offset < fileSize) {
+        const slice = buffer.subarray(offset, Math.min(offset + SLICE_SIZE, fileSize));
+        offset += slice.length;
+        if (!res.write(slice)) {
+          res.once('drain', writeNext);
+          return;
+        }
+      }
+      res.end();
+    };
+    writeNext();
+  } catch (err: any) {
+    console.error('[VOXIA AI] Error serving audio buffer:', err);
+    if (!res.headersSent) {
+      res.status(500).json({
+        success: false,
+        error: { code: 'AUDIO_SERVE_ERROR', message: err?.message || 'Failed to stream audio buffer.' },
       });
     } else {
-      res.status(checkRes.status).json({
-        success: false,
-        valid: false,
-        message: 'Invalid API key or unauthorized by ElevenLabs.',
-      });
+      res.destroy();
     }
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      valid: false,
-      message: err?.message || 'Failed to reach ElevenLabs API.',
-    });
   }
 });
 
-// 3b. Save & activate ElevenLabs API key endpoint
-app.post('/api/settings/save-elevenlabs-key', async (req: Request, res: Response) => {
-  const { apiKey } = req.body || {};
-  if (!apiKey || typeof apiKey !== 'string' || apiKey.trim().length === 0) {
-    res.status(400).json({ success: false, valid: false, message: 'A non-empty ElevenLabs API key is required.' });
-    return;
-  }
-  const cleanKey = apiKey.trim();
-
-  try {
-    const checkRes = await fetch('https://api.elevenlabs.io/v1/user/subscription', {
-      headers: { 'xi-api-key': cleanKey },
-    });
-
-    if (checkRes.ok) {
-      const data = (await checkRes.json()) as any;
-      EnvLoader.saveKey('ELEVENLABS_API_KEY', cleanKey);
-      voiceService.clearCache();
-
-      res.status(200).json({
-        success: true,
-        valid: true,
-        tier: data.tier || 'active',
-        characterLimit: data.character_limit,
-        characterCount: data.character_count,
-        status: data.status,
-        message: `ElevenLabs key verified and saved! Tier: ${data.tier || 'Active'}.`,
-      });
-      return;
-    }
-
-    // Fallback check against models in case user has restricted TTS key without user/subscription scope
-    const modelsRes = await fetch('https://api.elevenlabs.io/v1/models', {
-      headers: { 'xi-api-key': cleanKey },
-    });
-
-    if (modelsRes.ok) {
-      EnvLoader.saveKey('ELEVENLABS_API_KEY', cleanKey);
-      voiceService.clearCache();
-
-      res.status(200).json({
-        success: true,
-        valid: true,
-        tier: 'active',
-        message: 'ElevenLabs key verified with model synthesis permissions and saved!',
-      });
-      return;
-    }
-
-    const errText = await checkRes.text();
-    let msg = 'Invalid API key or unauthorized by ElevenLabs.';
-    try {
-      const parsed = JSON.parse(errText);
-      msg = parsed?.detail?.message || parsed?.message || msg;
-    } catch {}
-
-    res.status(200).json({
-      success: false,
-      valid: false,
-      status: checkRes.status,
-      message: `ElevenLabs rejected key (HTTP ${checkRes.status}): ${msg}`,
-    });
-  } catch (err: any) {
-    res.status(500).json({
-      success: false,
-      valid: false,
-      message: err?.message || 'Failed to reach ElevenLabs API.',
-    });
-  }
-});
-
-// 4. Sarvam AI key validation/test endpoint
+// 3. Sarvam AI key validation/test endpoint
 app.post('/api/settings/test-sarvam-key', async (req: Request, res: Response) => {
   EnvLoader.refreshEnv();
   const { apiKey, save } = req.body || {};
@@ -438,10 +420,16 @@ let viteServer: any = null;
 let viteInitPromise: Promise<void> | null = null;
 
 if (process.env.NODE_ENV !== 'production') {
-  viteInitPromise = createViteServer({
-    server: { middlewareMode: true },
-    appType: 'spa',
-  })
+  viteInitPromise = import('vite')
+    .then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          allowedHosts: true,
+        },
+        appType: 'spa',
+      })
+    )
     .then((vite) => {
       viteServer = vite;
     })
@@ -479,7 +467,13 @@ const server = app.listen(PORT, HOST, () => {
   console.log(`  ➜  Local:   http://localhost:${PORT}/`);
   console.log(`  ➜  Network: http://${HOST}:${PORT}/`);
   console.log(`[VOXIA AI] Engine running on http://${HOST}:${PORT}\n`);
+  mithiWorkerManager.startInBackground();
 });
+
+// Prevent Node 22's default 300s requestTimeout from cutting off long-script TTS streams
+server.requestTimeout = 0;
+server.headersTimeout = 60000;
+server.keepAliveTimeout = 65000;
 
 server.on('error', (err: any) => {
   if (err && err.code === 'EADDRINUSE') {
@@ -497,6 +491,7 @@ server.on('error', (err: any) => {
 
 const gracefulShutdown = () => {
   console.log('[VOXIA AI] Shutting down server gracefully...');
+  mithiWorkerManager.stop();
   server.close(() => {
     process.exit(0);
   });

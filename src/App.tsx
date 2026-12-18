@@ -22,7 +22,6 @@ import { Usage } from './pages/Usage';
 import { Settings } from './pages/Settings';
 import { Account } from './pages/Account';
 import { AddSarvamKeyModal } from './components/AddSarvamKeyModal';
-import { AddElevenLabsKeyModal } from './components/AddElevenLabsKeyModal';
 import { Menu, Sparkles } from 'lucide-react';
 
 export default function App() {
@@ -39,7 +38,6 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastNotification[]>([]);
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const [isSarvamModalOpen, setIsSarvamModalOpen] = useState(false);
-  const [isElevenLabsModalOpen, setIsElevenLabsModalOpen] = useState(false);
 
   const addToast = (toast: Omit<ToastNotification, 'id'>) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -84,20 +82,25 @@ export default function App() {
           const fetchedVoices = voicesData.value;
           setVoices(fetchedVoices);
 
-          // Restore user's explicit preference, or select a flagship ElevenLabs / Sarvam voice first.
-          // Never default or auto-switch to Google voice system.
-          const savedVoiceId = localStorage.getItem('voxia_selected_voice');
+          // Restore user's explicit preference, or select a flagship Sarvam voice first.
+          let savedVoiceId: string | null = null;
+          try {
+            savedVoiceId = localStorage.getItem('voxia_selected_voice');
+          } catch {
+            savedVoiceId = null;
+          }
           const matchedSaved = savedVoiceId && fetchedVoices.find((v) => v.voice_id === savedVoiceId);
 
           if (matchedSaved) {
             setSelectedVoiceId(matchedSaved.voice_id);
           } else {
             const flagshipVoice =
-              fetchedVoices.find((v) => v.voice_id === 'pNInz6obpgDQGcFmaJgB') || // Adam
+              fetchedVoices.find((v) => v.voice_id === 'sarvam-aditya') ||
               fetchedVoices.find((v) => v.provider === 'sarvam') ||
-              fetchedVoices.find((v) => !v.voice_id.startsWith('google-')) ||
               fetchedVoices[0];
-            setSelectedVoiceId(flagshipVoice.voice_id);
+            if (flagshipVoice) {
+              setSelectedVoiceId(flagshipVoice.voice_id);
+            }
           }
         }
 
@@ -148,7 +151,7 @@ export default function App() {
       addToast({
         type: 'error',
         title: 'Failed to Refresh Voices',
-        message: err.message || 'Check your ElevenLabs credentials.',
+        message: err.message || 'Check your server connection and try again.',
       });
     } finally {
       setIsRefreshingVoices(false);
@@ -402,7 +405,6 @@ export default function App() {
                 onGenerationComplete={handleGenerationComplete}
                 addToast={addToast}
                 onOpenSarvamModal={() => setIsSarvamModalOpen(true)}
-                onOpenElevenLabsModal={() => setIsElevenLabsModalOpen(true)}
               />
             )}
 
@@ -414,7 +416,6 @@ export default function App() {
                 onRefreshVoices={handleRefreshVoices}
                 isRefreshing={isRefreshingVoices}
                 onOpenSarvamModal={() => setIsSarvamModalOpen(true)}
-                onOpenElevenLabsModal={() => setIsElevenLabsModalOpen(true)}
               />
             )}
 
@@ -457,7 +458,6 @@ export default function App() {
                 defaultVoiceId={selectedVoiceId}
                 onSetDefaultVoiceId={handleSelectVoice}
                 addToast={addToast}
-                onOpenElevenLabsModal={() => setIsElevenLabsModalOpen(true)}
                 onOpenSarvamModal={() => setIsSarvamModalOpen(true)}
               />
             )}
@@ -473,14 +473,6 @@ export default function App() {
       <AddSarvamKeyModal
         isOpen={isSarvamModalOpen}
         onClose={() => setIsSarvamModalOpen(false)}
-        onKeyUpdated={handleRefreshVoices}
-        addToast={addToast}
-      />
-
-      {/* Global Add / Update ElevenLabs Key Modal */}
-      <AddElevenLabsKeyModal
-        isOpen={isElevenLabsModalOpen}
-        onClose={() => setIsElevenLabsModalOpen(false)}
         onKeyUpdated={handleRefreshVoices}
         addToast={addToast}
       />

@@ -13,12 +13,20 @@ import { VoiceSettings, TTSModel } from '../types';
 
 export const AVAILABLE_MODELS: TTSModel[] = [
   {
-    id: 'eleven_multilingual_v2',
-    name: 'Eleven Multilingual v2',
-    description: 'Lifelike, natural speech synthesis across 29 languages. Recommended default.',
-    languages: '29 Languages',
-    latency: '~280ms',
-    badge: 'Popular',
+    id: 'bulbul:v3',
+    name: 'Sarvam Bulbul v3',
+    description: 'Expressive Hindi & Indic speech synthesis with natural prosody powered by Sarvam AI.',
+    languages: '10+ Indic Languages',
+    latency: '~220ms',
+    badge: 'Indic Studio',
+  },
+  {
+    id: 'mithi_v1_edge',
+    name: 'Mithi v1 Edge',
+    description: 'Open-source local neural Hindi TTS engine outputting 24 kHz mono WAV with zero TTS API credits.',
+    languages: 'Hindi (10 Voices)',
+    latency: 'Local CPU',
+    badge: 'Open-Source Free',
   },
   {
     id: 'google_neural_tts',
@@ -28,36 +36,13 @@ export const AVAILABLE_MODELS: TTSModel[] = [
     latency: '~120ms',
     badge: '100% Free',
   },
-  {
-    id: 'eleven_turbo_v2_5',
-    name: 'Eleven Turbo v2.5',
-    description: 'Balanced high quality with fast inference speed across 32 languages.',
-    languages: '32 Languages',
-    latency: '~150ms',
-    badge: 'Fast',
-  },
-  {
-    id: 'eleven_flash_v2_5',
-    name: 'Eleven Flash v2.5',
-    description: 'Ultra-low latency streaming optimized for real-time conversational agents.',
-    languages: '32 Languages',
-    latency: '~75ms',
-    badge: 'Real-time',
-  },
-  {
-    id: 'eleven_v3',
-    name: 'Eleven v3 (Expressive)',
-    description: 'Emotionally expressive neural speech with dramatic range and character depth.',
-    languages: '70+ Languages',
-    latency: '~350ms',
-    badge: 'Studio FX',
-  },
 ];
 
 export const AVAILABLE_FORMATS = [
   { id: 'mp3_44100_128', label: 'MP3 • 44.1kHz • 128 kbps (Standard)' },
   { id: 'mp3_44100_192', label: 'MP3 • 44.1kHz • 192 kbps (High Fidelity)' },
   { id: 'mp3_22050_32', label: 'MP3 • 22.05kHz • 32 kbps (Lightweight)' },
+  { id: 'wav_24000_16', label: 'WAV • 24kHz • 16-bit Mono (Mithi Native)' },
   { id: 'wav_44100_16', label: 'WAV • 44.1kHz • 16-bit (Broadcast)' },
   { id: 'pcm_16000', label: 'PCM • 16kHz (Raw Audio)' },
 ];

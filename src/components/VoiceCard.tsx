@@ -57,19 +57,21 @@ export const VoiceCard: React.FC<VoiceCardProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 Google Free
               </span>
-            ) : voice.provider === 'sarvam' || voice.voice_id.startsWith('sarvam-') ? (
+            ) : voice.provider === 'mithi' || voice.voice_id.startsWith('mithi-hi-') ? (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-950/80 text-violet-300 border border-violet-700/60 shadow-sm flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400 animate-pulse" />
+                Mithi v1 Edge
+              </span>
+            ) : (
               <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-orange-950/80 text-orange-400 border border-orange-700/60 shadow-sm flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-400 animate-pulse" />
                 Sarvam AI
               </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-cyan-950/60 text-cyan-400 border border-cyan-800/60">
-                ElevenLabs
-              </span>
             )}
             {voice.category &&
               voice.category !== 'google_free' &&
-              voice.category !== 'sarvam_ai' && (
+              voice.category !== 'sarvam_ai' &&
+              voice.category !== 'mithi_local' && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-800 text-slate-300 border border-slate-700/80 capitalize">
                   {voice.category}
                 </span>
@@ -88,6 +90,16 @@ export const VoiceCard: React.FC<VoiceCardProps> = ({
             <span className="px-2 py-0.5 rounded-md text-[11px] bg-cyan-950/40 text-cyan-300 border border-cyan-800/40">
               {voice.labels.accent}
             </span>
+          )}
+          {(voice.provider === 'mithi' || voice.voice_id.startsWith('mithi-hi-')) && (
+            <>
+              <span className="px-2 py-0.5 rounded-md text-[11px] bg-violet-950/40 text-violet-300 border border-violet-800/40">
+                Free Open-Source Model
+              </span>
+              <span className="px-2 py-0.5 rounded-md text-[11px] bg-emerald-950/40 text-emerald-300 border border-emerald-800/40">
+                No TTS API Credits
+              </span>
+            </>
           )}
           {voice.labels?.use_case && (
             <span className="px-2 py-0.5 rounded-md text-[11px] bg-slate-800/60 text-slate-300 border border-slate-700/60 capitalize">

@@ -101,9 +101,7 @@ export class EnvLoader {
             if (
               trimmed.length > 0 &&
               trimmed !== 'YOUR_SARVAM_API_KEY' &&
-              trimmed !== 'YOUR_ELEVENLABS_API_KEY' &&
               trimmed !== 'MY_SARVAM_API_KEY' &&
-              trimmed !== 'MY_ELEVENLABS_API_KEY' &&
               process.env[key] !== trimmed
             ) {
               process.env[key] = trimmed;

@@ -20,7 +20,6 @@ interface VoiceSelectorProps {
   selectedVoiceId: string;
   onSelectVoice: (voiceId: string) => void;
   onOpenSarvamModal?: () => void;
-  onOpenElevenLabsModal?: () => void;
   className?: string;
 }
 
@@ -29,12 +28,11 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   selectedVoiceId,
   onSelectVoice,
   onOpenSarvamModal,
-  onOpenElevenLabsModal,
   className = '',
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [providerFilter, setProviderFilter] = useState<'all' | 'google' | 'sarvam' | 'elevenlabs'>('all');
+  const [providerFilter, setProviderFilter] = useState<'all' | 'google' | 'sarvam' | 'mithi'>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'female' | 'male'>('all');
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
   const [loadingVoiceId, setLoadingVoiceId] = useState<string | null>(null);
@@ -42,6 +40,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
 
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || voices[0];
   const isSelectedVoiceGoogle = selectedVoice?.provider === 'google' || selectedVoice?.voice_id?.startsWith('google-');
+  const isSelectedVoiceMithi = selectedVoice?.provider === 'mithi' || selectedVoice?.voice_id?.startsWith('mithi-hi-');
   const isSelectedVoiceSarvam = selectedVoice?.provider === 'sarvam' || selectedVoice?.voice_id?.startsWith('sarvam-');
 
   // Stop preview on modal close
@@ -117,11 +116,12 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
   const filteredVoices = voices.filter((v) => {
     const isGoogle = v.provider === 'google' || v.voice_id.startsWith('google-');
     const isSarvam = v.provider === 'sarvam' || v.voice_id.startsWith('sarvam-');
+    const isMithi = v.provider === 'mithi' || v.voice_id.startsWith('mithi-hi-');
     const matchesProvider =
       providerFilter === 'all' ||
       (providerFilter === 'google' && isGoogle) ||
       (providerFilter === 'sarvam' && isSarvam) ||
-      (providerFilter === 'elevenlabs' && !isGoogle && !isSarvam);
+      (providerFilter === 'mithi' && isMithi);
 
     const matchesSearch =
       v.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -151,6 +151,8 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
           <div className={`w-9 h-9 rounded-lg border flex items-center justify-center font-bold text-sm shrink-0 ${
             isSelectedVoiceGoogle
               ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
+              : isSelectedVoiceMithi
+              ? 'bg-violet-950/40 border-violet-500/40 text-violet-300'
               : isSelectedVoiceSarvam
               ? 'bg-orange-950/40 border-orange-500/40 text-orange-300'
               : 'bg-gradient-to-tr from-cyan-600/30 to-blue-600/30 border-cyan-500/30 text-cyan-300'
@@ -164,13 +166,13 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-700/60">
                   Google Free
                 </span>
-              ) : isSelectedVoiceSarvam ? (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-orange-950/80 text-orange-400 border border-orange-700/60">
-                  Sarvam AI
+              ) : isSelectedVoiceMithi ? (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-950/80 text-violet-300 border border-violet-700/60">
+                  Mithi v1 Edge
                 </span>
               ) : (
-                <span className="px-1.5 py-0.5 rounded text-[10px] bg-cyan-950/60 text-cyan-400 border border-cyan-800/60">
-                  ElevenLabs
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-orange-950/80 text-orange-400 border border-orange-700/60">
+                  Sarvam AI
                 </span>
               )}
               {selectedVoice?.labels?.gender && (
@@ -287,14 +289,15 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setProviderFilter('elevenlabs')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
-                      providerFilter === 'elevenlabs'
-                        ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                        : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+                    onClick={() => setProviderFilter('mithi')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors flex items-center gap-1 ${
+                      providerFilter === 'mithi'
+                        ? 'bg-violet-500/20 text-violet-300 border border-violet-500/30'
+                        : 'bg-slate-900 text-violet-400 border border-violet-950 hover:text-violet-300'
                     }`}
                   >
-                    ElevenLabs
+                    <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+                    Mithi AI
                   </button>
                 </div>
 
@@ -365,25 +368,20 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
               </div>
             )}
 
-            {providerFilter === 'elevenlabs' && (
-              <div className="mx-3 mt-3 p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-cyan-300 min-w-0">
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <span className="truncate">ElevenLabs Multilingual & Indic Voices</span>
+            {providerFilter === 'mithi' && (
+              <div className="mx-3 mt-3 p-3 rounded-xl bg-violet-500/10 border border-violet-500/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-violet-300 min-w-0">
+                  <Sparkles className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span className="font-semibold">Mithi v1 Edge</span>
                 </div>
-                {onOpenElevenLabsModal && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenElevenLabsModal();
-                    }}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 border border-cyan-500/30 transition-colors flex items-center gap-1 shrink-0"
-                  >
-                    <Key className="w-3 h-3" />
-                    <span>Add/Update Key</span>
-                  </button>
-                )}
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-950/80 text-violet-300 border border-violet-700/50">
+                    Free Open-Source Model
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-950/80 text-emerald-300 border border-emerald-700/50">
+                    No TTS API Credits
+                  </span>
+                </div>
               </div>
             )}
 
@@ -393,6 +391,7 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                 const isPreviewing = previewingVoiceId === voice.voice_id;
                 const isLoading = loadingVoiceId === voice.voice_id;
                 const isVoiceGoogle = voice.provider === 'google' || voice.voice_id.startsWith('google-');
+                const isVoiceMithi = voice.provider === 'mithi' || voice.voice_id.startsWith('mithi-hi-');
                 const isVoiceSarvam = voice.provider === 'sarvam' || voice.voice_id.startsWith('sarvam-');
 
                 return (
@@ -413,6 +412,8 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                       <div className={`w-8 h-8 rounded-lg border flex items-center justify-center text-xs font-bold shrink-0 ${
                         isVoiceGoogle
                           ? 'bg-emerald-950/50 border-emerald-800/50 text-emerald-300'
+                          : isVoiceMithi
+                          ? 'bg-violet-950/50 border-violet-800/50 text-violet-300'
                           : isVoiceSarvam
                           ? 'bg-orange-950/50 border-orange-800/50 text-orange-300'
                           : 'bg-slate-800 border-slate-700 text-slate-300'
@@ -426,13 +427,13 @@ export const VoiceSelector: React.FC<VoiceSelectorProps> = ({
                             <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-950/80 text-emerald-400 border border-emerald-700/60">
                               Google Free
                             </span>
-                          ) : isVoiceSarvam ? (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-orange-950/80 text-orange-400 border border-orange-700/60">
-                              Sarvam AI
+                          ) : isVoiceMithi ? (
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-violet-950/80 text-violet-300 border border-violet-700/60">
+                              Mithi v1 Edge
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] bg-cyan-950/60 text-cyan-400 border border-cyan-800/60">
-                              ElevenLabs
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-orange-950/80 text-orange-400 border border-orange-700/60">
+                              Sarvam AI
                             </span>
                           )}
                           {voice.labels?.gender && (

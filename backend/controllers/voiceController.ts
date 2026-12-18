@@ -5,8 +5,13 @@ import path from 'path';
 import { voiceService } from '../services/voiceService.js';
 import { ttsService } from '../services/ttsService.js';
 
-// Ephemeral cache for generated preview audio samples
-const previewCache = new Map<string, Buffer>();
+// Ephemeral cache for generated preview audio samples with exact MIME content type
+interface CachedPreview {
+  buffer: Buffer;
+  contentType: string;
+}
+const previewCache = new Map<string, CachedPreview>();
+const inFlightPreviewGeneration = new Map<string, Promise<CachedPreview>>();
 
 /**
  * Applies audio transformations (pitch shift, tempo, EQ) via ffmpeg
@@ -187,29 +192,36 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
       return;
     }
 
-    // 1. If already cached in memory, serve immediately
+    const isMithiVoice = voice.provider === 'mithi' || voice.voice_id.startsWith('mithi-hi-');
+    const previewExt = isMithiVoice ? 'wav' : 'mp3';
+    const expectedContentType = isMithiVoice ? 'audio/wav' : 'audio/mpeg';
+
+    // 1. If already cached in memory, serve immediately with its exact contentType
     const cached = previewCache.get(voiceId);
     if (cached) {
-      res.setHeader('Content-Type', 'audio/mpeg');
-      res.setHeader('Content-Length', cached.length);
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Content-Length', cached.buffer.length);
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.send(cached);
+      res.send(cached.buffer);
       return;
     }
 
-    // 2. Check pre-rendered disk preview files (e.g. public/previews or data/previews)
+    // 2. Check pre-rendered disk preview files using provider-specific extension (.wav for Mithi, .mp3 for Google/Sarvam)
     const diskPaths = [
-      path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`),
-      path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.mp3`),
+      path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.${previewExt}`),
+      path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.${previewExt}`),
     ];
     for (const p of diskPaths) {
       if (fs.existsSync(p)) {
         try {
           const buf = fs.readFileSync(p);
-          if (buf.length > 0) {
-            previewCache.set(voiceId, buf);
-            res.setHeader('Content-Type', 'audio/mpeg');
+          const isValidDiskAsset = isMithiVoice
+            ? buf.length > 44 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WAVE'
+            : buf.length > 0;
+          if (isValidDiskAsset) {
+            previewCache.set(voiceId, { buffer: buf, contentType: expectedContentType });
+            res.setHeader('Content-Type', expectedContentType);
             res.setHeader('Content-Length', buf.length);
             res.setHeader('Access-Control-Allow-Origin', '*');
             res.setHeader('Cache-Control', 'public, max-age=86400');
@@ -222,35 +234,56 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
       }
     }
 
-    // 3. If ElevenLabs voice, fetch remote audio from ElevenLabs CDN / Google Cloud Storage,
-    // proxy and cache with Content-Type: audio/mpeg and CORS headers
-    const remoteUrl =
-      voice.remote_preview_url ||
-      (voice.preview_url && voice.preview_url.startsWith('http') ? voice.preview_url : null);
+    // 3. If Mithi v1 Edge voice, synthesize authentic 24 kHz mono WAV preview using the exact selected speaker
+    if (isMithiVoice) {
+      const sampleText =
+        voice.sampleText ||
+        `नमस्ते, मैं ${voice.name} हूँ। यह मीठी v1 एज मॉडल की वास्तविक हिंदी आवाज़ है।`;
 
-    if (remoteUrl && voice.provider !== 'google' && voice.provider !== 'sarvam') {
       try {
-        const audioRes = await fetch(remoteUrl);
-        if (audioRes.ok) {
-          const buf = Buffer.from(await audioRes.arrayBuffer());
-          if (buf.length > 0) {
-            previewCache.set(voiceId, buf);
+        let pending = inFlightPreviewGeneration.get(voiceId);
+        if (!pending) {
+          pending = (async () => {
+            const result = await ttsService.synthesizeWithMithi({
+              text: sampleText,
+              voiceId: voice.voice_id,
+              outputFormat: 'wav_24000_16',
+            });
+            const entry: CachedPreview = {
+              buffer: result.audioBuffer,
+              contentType: 'audio/wav',
+            };
+            previewCache.set(voiceId, entry);
             try {
-              const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+              const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.wav`);
               const saveDir = path.dirname(savePath);
               if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
-              fs.writeFileSync(savePath, buf);
+              fs.writeFileSync(savePath, result.audioBuffer);
             } catch {}
-            res.setHeader('Content-Type', 'audio/mpeg');
-            res.setHeader('Content-Length', buf.length);
-            res.setHeader('Access-Control-Allow-Origin', '*');
-            res.setHeader('Cache-Control', 'public, max-age=86400');
-            res.send(buf);
-            return;
-          }
+            return entry;
+          })().finally(() => {
+            inFlightPreviewGeneration.delete(voiceId);
+          });
+          inFlightPreviewGeneration.set(voiceId, pending);
         }
-      } catch (err) {
-        console.warn(`[VoiceController] Remote audio proxy notice for ${voiceId}:`, err);
+
+        const entry = await pending;
+        res.setHeader('Content-Type', entry.contentType);
+        res.setHeader('Content-Length', entry.buffer.length);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.send(entry.buffer);
+        return;
+      } catch (err: any) {
+        const statusCode = err?.statusCode || 503;
+        res.status(statusCode).json({
+          success: false,
+          error: {
+            code: err?.code || 'MITHI_PREVIEW_UNAVAILABLE',
+            message: err?.message || `Failed to generate Mithi preview for ${voice.name}.`,
+          },
+        });
+        return;
       }
     }
 
@@ -267,7 +300,7 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
       }
 
       if (buffer && buffer.length > 0) {
-        previewCache.set(voiceId, buffer);
+        previewCache.set(voiceId, { buffer, contentType: 'audio/mpeg' });
         try {
           const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
           const saveDir = path.dirname(savePath);
@@ -296,7 +329,7 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
 
         // Ensure that preview only plays the authentic selected Sarvam AI voice (no Google TTS fallback)
         if (result && !result.isFallback && result.audioBuffer && result.audioBuffer.length > 0) {
-          previewCache.set(voiceId, result.audioBuffer);
+          previewCache.set(voiceId, { buffer: result.audioBuffer, contentType: 'audio/mpeg' });
           try {
             const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
             const saveDir = path.dirname(savePath);

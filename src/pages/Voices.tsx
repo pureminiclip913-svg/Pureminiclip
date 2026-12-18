@@ -18,7 +18,6 @@ interface VoicesProps {
   onRefreshVoices: () => void;
   isRefreshing?: boolean;
   onOpenSarvamModal?: () => void;
-  onOpenElevenLabsModal?: () => void;
 }
 
 export const Voices: React.FC<VoicesProps> = ({
@@ -28,10 +27,9 @@ export const Voices: React.FC<VoicesProps> = ({
   onRefreshVoices,
   isRefreshing = false,
   onOpenSarvamModal,
-  onOpenElevenLabsModal,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedProvider, setSelectedProvider] = useState<'all' | 'google' | 'sarvam' | 'elevenlabs'>('all');
+  const [selectedProvider, setSelectedProvider] = useState<'all' | 'google' | 'sarvam' | 'mithi'>('all');
   const [selectedGender, setSelectedGender] = useState<string>('all');
   const [selectedAccent, setSelectedAccent] = useState<string>('all');
   const [previewingVoiceId, setPreviewingVoiceId] = useState<string | null>(null);
@@ -48,7 +46,7 @@ export const Voices: React.FC<VoicesProps> = ({
 
   const googleCount = voices.filter((v) => v.provider === 'google' || v.voice_id.startsWith('google-')).length;
   const sarvamCount = voices.filter((v) => v.provider === 'sarvam' || v.voice_id.startsWith('sarvam-')).length;
-  const elevenLabsCount = Math.max(0, voices.length - googleCount - sarvamCount);
+  const mithiCount = voices.filter((v) => v.provider === 'mithi' || v.voice_id.startsWith('mithi-hi-')).length;
 
   // Extract unique accents
   const uniqueAccents = Array.from(
@@ -109,11 +107,12 @@ export const Voices: React.FC<VoicesProps> = ({
   const filteredVoices = voices.filter((v) => {
     const isGoogle = v.provider === 'google' || v.voice_id.startsWith('google-');
     const isSarvam = v.provider === 'sarvam' || v.voice_id.startsWith('sarvam-');
+    const isMithi = v.provider === 'mithi' || v.voice_id.startsWith('mithi-hi-');
     const matchesProvider =
       selectedProvider === 'all' ||
       (selectedProvider === 'google' && isGoogle) ||
       (selectedProvider === 'sarvam' && isSarvam) ||
-      (selectedProvider === 'elevenlabs' && !isGoogle && !isSarvam);
+      (selectedProvider === 'mithi' && isMithi);
 
     const matchesSearch =
       v.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -208,15 +207,16 @@ export const Voices: React.FC<VoicesProps> = ({
             Sarvam AI ({sarvamCount})
           </button>
           <button
-            id="filter-provider-elevenlabs"
-            onClick={() => setSelectedProvider('elevenlabs')}
-            className={`px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap ${
-              selectedProvider === 'elevenlabs'
-                ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
-                : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-slate-200'
+            id="filter-provider-mithi"
+            onClick={() => setSelectedProvider('mithi')}
+            className={`px-3 py-2 rounded-xl text-xs font-medium transition-colors whitespace-nowrap flex items-center gap-1.5 ${
+              selectedProvider === 'mithi'
+                ? 'bg-violet-500/20 text-violet-300 border border-violet-500/40 shadow-sm'
+                : 'bg-slate-900 text-violet-400/90 border border-violet-950 hover:text-violet-300'
             }`}
           >
-            ElevenLabs ({elevenLabsCount})
+            <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+            Mithi AI ({mithiCount})
           </button>
         </div>
 
@@ -289,36 +289,30 @@ export const Voices: React.FC<VoicesProps> = ({
         </div>
       )}
 
-      {/* ElevenLabs Key & Status Banner */}
-      {selectedProvider === 'elevenlabs' && (
-        <div className="p-4 rounded-2xl bg-[#0c101a] border border-cyan-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-cyan-950/20">
+      {selectedProvider === 'mithi' && (
+        <div className="p-4 rounded-2xl bg-[#0c101a] border border-violet-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg shadow-violet-950/20">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-violet-500/10 border border-violet-500/20 flex items-center justify-center text-violet-400 shrink-0">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h4 className="text-sm font-bold text-slate-100">ElevenLabs Multilingual v2 & Indic Voices</h4>
-                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                  Multilingual v2
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-bold text-slate-100">Mithi v1 Edge</h4>
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                  Free Open-Source Model
+                </span>
+                <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                  No TTS API Credits
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Official studio voices with support for 29+ languages including Hindi, Tamil, Telugu, and native Indic accents.
+                10 authentic Hindi neural voices (5 male, 5 female) running locally on CPU with Apache 2.0 weights outputting 24 kHz mono WAV.
               </p>
             </div>
           </div>
-          {onOpenElevenLabsModal && (
-            <button
-              id="btn-voices-add-elevenlabs-key"
-              type="button"
-              onClick={onOpenElevenLabsModal}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-cyan-500/15 text-cyan-300 hover:bg-cyan-500/25 border border-cyan-500/30 transition-all self-start sm:self-auto shrink-0 shadow-sm"
-            >
-              <Key className="w-3.5 h-3.5" />
-              <span>Add / Update Key</span>
-            </button>
-          )}
+          <span className="px-3 py-1.5 rounded-xl text-[11px] font-mono bg-slate-900 border border-slate-800 text-violet-300 shrink-0 self-start sm:self-auto">
+            24 kHz Mono WAV
+          </span>
         </div>
       )}
 

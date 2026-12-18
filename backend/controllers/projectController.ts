@@ -58,8 +58,8 @@ export async function createProject(req: Request, res: Response, next: NextFunct
       name: name.trim(),
       description: description || '',
       text: text || '',
-      voiceId: voiceId || '21m00Tcm4TlvDq8ikWAM',
-      modelId: modelId || 'eleven_multilingual_v2',
+      voiceId: voiceId || 'sarvam-aditya',
+      modelId: modelId || (voiceId?.startsWith('google-') ? 'google_neural_tts' : voiceId?.startsWith('mithi-hi-') ? 'mithi_v1_edge' : 'bulbul:v3'),
       settings: settings || {
         stability: 0.5,
         similarity_boost: 0.75,

@@ -224,7 +224,7 @@ export const TextEditor: React.FC<TextEditorProps> = ({
         {characterCount > 1800 ? (
           <span className="inline-flex items-center gap-1.5 text-cyan-400/90 font-medium text-[11px] bg-cyan-950/40 px-2.5 py-1 rounded-full border border-cyan-800/40">
             <Sparkles className="w-3 h-3 text-cyan-400" />
-            <span>Seamless chunking ({Math.ceil(characterCount / 1800)} batches)</span>
+            <span>Full-script seamless chunking active</span>
           </span>
         ) : characterCount > 90000 ? (
           <span className="text-amber-400 font-medium text-[11px]">

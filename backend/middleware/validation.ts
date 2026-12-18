@@ -1,17 +1,16 @@
 import { Request, Response, NextFunction } from 'express';
 
 const ALLOWED_MODELS = [
-  'eleven_multilingual_v2',
-  'eleven_turbo_v2_5',
-  'eleven_flash_v2_5',
-  'eleven_v3',
-  'eleven_monolingual_v1',
+  'bulbul:v3',
+  'google_neural_tts',
+  'mithi_v1_edge',
 ];
 
 const ALLOWED_FORMATS = [
   'mp3_44100_128',
   'mp3_44100_192',
   'mp3_22050_32',
+  'wav_24000_16',
   'wav_44100_16',
   'pcm_16000',
 ];

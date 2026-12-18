@@ -15,15 +15,12 @@ This directory provides a safe, git-ignored place to configure your private API 
      SARVAM_API_KEY=your_sarvam_api_key_here
      ```
 
-### 2. ElevenLabs (`ELEVENLABS_API_KEY`)
-- **Purpose**: Powers ElevenLabs Multilingual v2 studio voices.
-- **How to get it**:
-  1. Sign in at [https://elevenlabs.io/](https://elevenlabs.io/)
-  2. Go to Profile / API Keys and copy your key.
-  3. Paste it into `.env` or `env/keys.env`:
-     ```env
-     ELEVENLABS_API_KEY=your_elevenlabs_api_key_here
-     ```
+### 2. Mithi v1 Edge (`MITHI_WORKER_URL`, `MITHI_WORKER_TOKEN`)
+- **Purpose**: Runs the open-source `Oomni/mithi-v1-edge` Hindi & Indic speech model locally in a persistent Python worker (`mithi_worker/app.py`).
+- **API Keys Required**: None! Mithi v1 Edge is Apache-2.0 licensed and runs completely free without external TTS keys or credits.
+- **Configuration**:
+  - Leave `MITHI_WORKER_URL` unset to let Express automatically start and supervise the local Python worker on `127.0.0.1:8765`.
+  - If deploying the Python worker as a separate Cloud Run / Docker service, set `MITHI_WORKER_URL` (e.g. `https://your-mithi-worker.run.app`) and `MITHI_WORKER_TOKEN` on both services.
 
 ## Security Guarantee
 - All `.env*` files and the `env/` directory are listed in `.gitignore`.

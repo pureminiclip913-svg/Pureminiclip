@@ -78,9 +78,15 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     }
   };
 
+  const syncDuration = () => {
+    if (audioRef.current && Number.isFinite(audioRef.current.duration) && audioRef.current.duration > 0) {
+      setDuration(audioRef.current.duration);
+    }
+  };
+
   const handleLoadedMetadata = () => {
     if (audioRef.current) {
-      setDuration(audioRef.current.duration || 0);
+      syncDuration();
       audioRef.current.playbackRate = playbackRate;
       audioRef.current.volume = isMuted ? 0 : volume;
       audioRef.current.loop = isLooping;
@@ -190,6 +196,8 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         crossOrigin="anonymous"
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
+        onDurationChange={syncDuration}
+        onCanPlay={syncDuration}
         onEnded={handleEnded}
       />
 

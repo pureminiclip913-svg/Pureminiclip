@@ -13,7 +13,7 @@ export interface Voice {
   description?: string;
   preview_url?: string;
   remote_preview_url?: string;
-  provider?: 'google' | 'sarvam' | 'elevenlabs' | string;
+  provider?: 'google' | 'sarvam' | 'mithi' | string;
   isFree?: boolean;
   sampleText?: string;
   languageCode?: string;
@@ -28,13 +28,6 @@ export interface Voice {
     free?: string;
     [key: string]: string | undefined;
   };
-  samples?: Array<{
-    sample_id: string;
-    file_name: string;
-    mime_type: string;
-    size_bytes: number;
-    hash: string;
-  }>;
 }
 
 export interface TTSRequestPayload {
@@ -58,6 +51,7 @@ export interface GenerationRecord {
   audioUrl: string;
   audioFileName: string;
   format: string;
+  audioSizeBytes?: number;
   characterCount: number;
   wordCount: number;
   durationSeconds?: number;

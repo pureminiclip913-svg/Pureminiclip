@@ -28,7 +28,7 @@ export interface Voice {
   description?: string;
   preview_url?: string;
   remote_preview_url?: string;
-  provider?: 'google' | 'sarvam' | 'elevenlabs' | string;
+  provider?: 'google' | 'sarvam' | 'mithi' | string;
   isFree?: boolean;
   sampleText?: string;
   languageCode?: string;
@@ -61,6 +61,7 @@ export interface Generation {
   audioUrl: string;
   audioFileName: string;
   format: string;
+  audioSizeBytes?: number;
   characterCount: number;
   wordCount: number;
   durationSeconds?: number;
@@ -106,8 +107,10 @@ export interface HealthStatus {
   service: string;
   version: string;
   timestamp: string;
-  elevenlabsConfigured: boolean;
   sarvamConfigured?: boolean;
+  mithiConfigured?: boolean;
+  mithiStatus?: string;
+  mithiModelLoaded?: boolean;
   environment: string;
 }
 

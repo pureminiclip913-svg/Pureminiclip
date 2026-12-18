@@ -8,3 +8,7 @@ coverage/
 !.env.example
 env/*.env
 env/*.local
+mithi_worker/model_cache/
+mithi_worker/__pycache__/
+__pycache__/
+.venv/

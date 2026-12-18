@@ -58,8 +58,8 @@ class LocalJsonDatabaseService implements IDatabaseService {
           name: 'Product Introduction Video',
           description: 'Narration for the upcoming VOXIA AI flagship product launch.',
           text: 'Welcome to VOXIA AI. The next frontier of expressive voice synthesis is here. Transform any idea into broadcast-quality audio within seconds.',
-          voiceId: '21m00Tcm4TlvDq8ikWAM', // Rachel
-          modelId: 'eleven_multilingual_v2',
+          voiceId: 'google-en-us-journey',
+          modelId: 'google_neural_tts',
           settings: {
             stability: 0.5,
             similarity_boost: 0.8,
@@ -76,8 +76,8 @@ class LocalJsonDatabaseService implements IDatabaseService {
           name: 'Podcast Host Intro',
           description: 'Warm, conversational intro for tech podcast episodes.',
           text: 'Hey everyone, and welcome back to FutureCast. Today we are diving deep into neural audio, real-time voice conversion, and the ethics of generative sound design.',
-          voiceId: 'pNInz6obpgDQGcFmaJgB', // Adam
-          modelId: 'eleven_turbo_v2_5',
+          voiceId: 'sarvam-aditya',
+          modelId: 'bulbul:v3',
           settings: {
             stability: 0.45,
             similarity_boost: 0.85,
