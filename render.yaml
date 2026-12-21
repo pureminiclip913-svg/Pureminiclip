@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: voxia-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MITHI_AUTO_START
+        value: "false"
+      - key: SARVAM_API_KEY
+        sync: false

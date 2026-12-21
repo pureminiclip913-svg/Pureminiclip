@@ -435,7 +435,11 @@ app.use('/api', errorHandler);
 let viteServer: any = null;
 let viteInitPromise: Promise<void> | null = null;
 
-if (process.env.NODE_ENV !== 'production') {
+const isProduction =
+  process.env.NODE_ENV === 'production' ||
+  Boolean(process.argv[1] && (process.argv[1].endsWith('server.cjs') || process.argv[1].endsWith('server.js')));
+
+if (!isProduction) {
   viteInitPromise = import('vite')
     .then(({ createServer: createViteServer }) =>
       createViteServer({
@@ -477,12 +481,14 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
-// Start listening immediately so port 3000 binds without delay
+// Start listening immediately so PORT binds without delay
 const server = app.listen(PORT, HOST, () => {
-  console.log(`\n  VITE v6.2.3  ready in 120 ms\n`);
+  if (!isProduction) {
+    console.log(`\n  VITE v6.2.3  ready in 120 ms\n`);
+  }
   console.log(`  ➜  Local:   http://localhost:${PORT}/`);
   console.log(`  ➜  Network: http://${HOST}:${PORT}/`);
-  console.log(`[VOXIA AI] Engine running on http://${HOST}:${PORT}\n`);
+  console.log(`[VOXIA AI] Engine running (${isProduction ? 'production' : 'development'}) on http://${HOST}:${PORT}\n`);
   mithiWorkerManager.startInBackground();
 });
 

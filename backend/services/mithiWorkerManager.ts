@@ -101,8 +101,46 @@ class MithiWorkerManager {
     return this.workerToken;
   }
 
+  private getEffectiveMemoryBytes(): number {
+    let mem = os.totalmem();
+    const cgroupPaths = [
+      '/sys/fs/cgroup/memory.max',
+      '/sys/fs/cgroup/memory/memory.limit_in_bytes',
+    ];
+    for (const p of cgroupPaths) {
+      try {
+        if (!fs.existsSync(p)) continue;
+        const raw = fs.readFileSync(p, 'utf8').trim();
+        if (!raw || raw === 'max') continue;
+        const parsed = Number(raw);
+        if (Number.isFinite(parsed) && parsed > 0 && parsed < mem) {
+          mem = parsed;
+        }
+      } catch {
+        // ignore unreadable cgroup path
+      }
+    }
+    return mem;
+  }
+
   public startInBackground(): void {
-    if (this.isShuttingDown) return;
+    if (this.isShuttingDown || this.isExternalMode()) return;
+
+    const autoStartEnv = (process.env.MITHI_AUTO_START || '').trim().toLowerCase();
+    if (autoStartEnv === 'false' || autoStartEnv === '0' || autoStartEnv === 'no') {
+      this.lastStartError = 'Local Mithi worker auto-start is disabled (MITHI_AUTO_START=false). Set MITHI_WORKER_URL to use an external worker.';
+      console.info('[MithiWorkerManager] Skipping local worker auto-start (MITHI_AUTO_START=false).');
+      return;
+    }
+
+    const isRender = Boolean(process.env.RENDER);
+    const memMb = Math.round(this.getEffectiveMemoryBytes() / (1024 * 1024));
+    if (isRender && autoStartEnv !== 'true' && autoStartEnv !== '1' && memMb < 1536) {
+      this.lastStartError = `Local Mithi v1 Edge worker disabled automatically on low-memory Render instance (${memMb} MB RAM). Google and Sarvam voices remain active; upgrade to 2 GB+ RAM or set MITHI_WORKER_URL for live Mithi synthesis.`;
+      console.info(`[MithiWorkerManager] ${this.lastStartError}`);
+      return;
+    }
+
     this.ensureReady().catch((err) => {
       console.warn('[MithiWorkerManager] Background startup notice:', err?.message || err);
     });
@@ -122,6 +160,24 @@ class MithiWorkerManager {
         );
       }
       return;
+    }
+
+    const autoStartEnv = (process.env.MITHI_AUTO_START || '').trim().toLowerCase();
+    if (autoStartEnv === 'false' || autoStartEnv === '0' || autoStartEnv === 'no') {
+      throw createMithiError(
+        'Local Mithi v1 Edge worker is disabled on this server (MITHI_AUTO_START=false). Set MITHI_WORKER_URL to connect an external worker, or switch to a Google/Sarvam voice.',
+        503,
+        'MITHI_WORKER_UNAVAILABLE'
+      );
+    }
+
+    const memMb = Math.round(this.getEffectiveMemoryBytes() / (1024 * 1024));
+    if (process.env.RENDER && autoStartEnv !== 'true' && autoStartEnv !== '1' && memMb < 1536) {
+      throw createMithiError(
+        `Local Mithi v1 Edge worker is disabled on this low-memory Render instance (${memMb} MB RAM) to prevent crashes. Use a Google/Sarvam voice, upgrade to 2 GB+ RAM, or set MITHI_WORKER_URL.`,
+        503,
+        'MITHI_WORKER_UNAVAILABLE'
+      );
     }
 
     if (this.child && this.workerUrl) {
@@ -334,6 +390,16 @@ class MithiWorkerManager {
 
     if (this.depsInstallPromise) {
       return this.depsInstallPromise;
+    }
+
+    if (
+      process.env.RENDER &&
+      (process.env.MITHI_ALLOW_RUNTIME_INSTALL || '').trim().toLowerCase() !== 'true'
+    ) {
+      const msg =
+        'Mithi Python dependencies are not pre-installed in this Render runtime. Use the Docker deployment or set MITHI_WORKER_URL to enable live Mithi synthesis (Google and Sarvam voices work without it).';
+      this.lastStartError = msg;
+      throw createMithiError(msg, 503, 'MITHI_WORKER_UNAVAILABLE');
     }
 
     this.depsInstallPromise = (async () => {
