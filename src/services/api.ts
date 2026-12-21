@@ -268,7 +268,16 @@ class ApiService {
     }
 
     const contentType = res.headers.get('content-type') || 'audio/mpeg';
-    const audioBlob = await res.blob();
+    let audioBlob: Blob;
+    try {
+      audioBlob = await res.blob();
+      if (audioBlob.size === 0) {
+        throw new Error('Empty audio response received.');
+      }
+    } catch {
+      const { generation } = await this.generateTTSViaJobWithBlob(options, onProgress);
+      return generation;
+    }
     const audioUrl = URL.createObjectURL(audioBlob);
 
     const voiceName = decodeURIComponent(res.headers.get('x-voice-name') || '') || 'Voice';

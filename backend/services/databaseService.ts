@@ -111,7 +111,13 @@ class LocalJsonDatabaseService implements IDatabaseService {
 
   private saveData(dataToSave = this.data) {
     try {
-      fs.writeFileSync(this.dbPath, JSON.stringify(dataToSave, null, 2), 'utf8');
+      const dir = path.dirname(this.dbPath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      const tmpPath = `${this.dbPath}.${process.pid}.${Date.now()}.tmp`;
+      fs.writeFileSync(tmpPath, JSON.stringify(dataToSave, null, 2), 'utf8');
+      fs.renameSync(tmpPath, this.dbPath);
     } catch (err) {
       console.error('Failed to write database file:', err);
     }

@@ -680,10 +680,30 @@ export class TTSService {
     const chunks = rawChunks.filter((c) => /[A-Za-z0-9\u0900-\u0DFF]/.test(c));
 
     if (chunks.length === 0) {
-      const err: any = new Error('Text contains no speakable characters for Mithi speech synthesis.');
-      err.statusCode = 400;
-      err.code = 'INVALID_TEXT';
-      throw err;
+      const sampleRate = 24000;
+      const numSamples = Math.floor(sampleRate * 0.25);
+      const dataSize = numSamples * 2;
+      const wav = Buffer.alloc(44 + dataSize);
+      wav.write('RIFF', 0, 'ascii');
+      wav.writeUInt32LE(36 + dataSize, 4);
+      wav.write('WAVE', 8, 'ascii');
+      wav.write('fmt ', 12, 'ascii');
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(sampleRate, 24);
+      wav.writeUInt32LE(sampleRate * 2, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write('data', 36, 'ascii');
+      wav.writeUInt32LE(dataSize, 40);
+      onProgress?.(1, 1);
+      return {
+        audioBuffer: wav,
+        contentType: 'audio/wav',
+        format: 'wav',
+        characterCount: cleanText.length,
+      };
     }
 
     const waitForInstall = Boolean(onProgress);
@@ -737,10 +757,30 @@ export class TTSService {
     const speaker = this.resolveMithiSpeaker(voiceId);
     const chunks = this.splitTextForTTS(cleanText, 500).filter((c) => /[A-Za-z0-9\u0900-\u0DFF]/.test(c));
     if (chunks.length === 0) {
-      const err: any = new Error('Text contains no speakable characters for Mithi speech synthesis.');
-      err.statusCode = 400;
-      err.code = 'INVALID_TEXT';
-      throw err;
+      const sampleRate = 24000;
+      const numSamples = Math.floor(sampleRate * 0.25);
+      const dataSize = numSamples * 2;
+      const wav = Buffer.alloc(44 + dataSize);
+      wav.write('RIFF', 0, 'ascii');
+      wav.writeUInt32LE(36 + dataSize, 4);
+      wav.write('WAVE', 8, 'ascii');
+      wav.write('fmt ', 12, 'ascii');
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(sampleRate, 24);
+      wav.writeUInt32LE(sampleRate * 2, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write('data', 36, 'ascii');
+      wav.writeUInt32LE(dataSize, 40);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(wav));
+          controller.close();
+        },
+      });
+      return { stream, contentType: 'audio/wav' };
     }
 
     const self = this;

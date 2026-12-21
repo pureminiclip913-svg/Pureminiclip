@@ -2067,10 +2067,10 @@
   "usage": {
     "tier": "Creator Pro",
     "characterLimit": 100000,
-    "characterCount": 244643,
+    "characterCount": 245273,
     "charactersRemaining": 0,
     "nextResetDate": "2026-09-26T17:25:08.451Z",
-    "recentGenerations": 63,
+    "recentGenerations": 80,
     "historyUsage": [
       {
         "date": "2026-09-02",
@@ -2131,6 +2131,11 @@
         "date": "2026-12-18",
         "characters": 1602,
         "generations": 14
+      },
+      {
+        "date": "2026-12-21",
+        "characters": 630,
+        "generations": 17
       }
     ]
   }

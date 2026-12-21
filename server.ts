@@ -440,12 +440,25 @@ const isProduction =
   Boolean(process.argv[1] && (process.argv[1].endsWith('server.cjs') || process.argv[1].endsWith('server.js')));
 
 if (!isProduction) {
+  const disableHmr = process.env.DISABLE_HMR === 'true';
   viteInitPromise = import('vite')
     .then(({ createServer: createViteServer }) =>
       createViteServer({
         server: {
           middlewareMode: true,
           allowedHosts: true,
+          hmr: !disableHmr,
+          watch: disableHmr
+            ? null
+            : {
+                ignored: [
+                  '**/data/**',
+                  '**/env/**',
+                  '**/mithi_worker/**',
+                  '**/public/previews/**',
+                  '**/.env*',
+                ],
+              },
         },
         appType: 'spa',
       })
@@ -521,3 +534,11 @@ const gracefulShutdown = () => {
 
 process.on('SIGINT', gracefulShutdown);
 process.on('SIGTERM', gracefulShutdown);
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[VOXIA AI] Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[VOXIA AI] Uncaught exception:', err);
+});

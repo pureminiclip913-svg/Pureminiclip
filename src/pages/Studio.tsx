@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   RotateCw,
@@ -54,10 +54,16 @@ export const Studio: React.FC<StudioProps> = ({
   addToast,
   onOpenSarvamModal,
 }) => {
-  const [text, setText] = useState<string>(
-    activeProject?.text ||
-      'In the quiet moments before dawn, the world holds its breath. VOXIA AI brings depth and warmth to every spoken syllable, turning narrative concepts into auditory experiences that resonate.'
-  );
+  const [text, setText] = useState<string>(() => {
+    if (activeProject?.text) return activeProject.text;
+    try {
+      const savedDraft = localStorage.getItem('voxia_draft_text');
+      if (savedDraft !== null) return savedDraft;
+    } catch {
+      // ignore storage errors
+    }
+    return 'In the quiet moments before dawn, the world holds its breath. VOXIA AI brings depth and warmth to every spoken syllable, turning narrative concepts into auditory experiences that resonate.';
+  });
   const [selectedModel, setSelectedModel] = useState<string>(
     activeProject?.modelId === 'google_neural_tts' ||
       activeProject?.modelId === 'bulbul:v3' ||
@@ -81,6 +87,17 @@ export const Studio: React.FC<StudioProps> = ({
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const [lastGeneration, setLastGeneration] = useState<Generation | null>(null);
   const [showMobileSettings, setShowMobileSettings] = useState<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+
+  // Persist draft text so accidental reloads never erase user input
+  useEffect(() => {
+    if (activeProject) return;
+    try {
+      localStorage.setItem('voxia_draft_text', text);
+    } catch {
+      // ignore storage errors
+    }
+  }, [text, activeProject]);
 
   // Sync if project changes
   useEffect(() => {
@@ -115,6 +132,7 @@ export const Studio: React.FC<StudioProps> = ({
   const selectedVoice = voices.find((v) => v.voice_id === selectedVoiceId) || voices[0];
 
   const handleGenerate = async (useStreaming: boolean) => {
+    if (isSubmittingRef.current) return;
     const trimmed = text.trim();
     if (!trimmed) {
       addToast({
@@ -125,6 +143,8 @@ export const Studio: React.FC<StudioProps> = ({
       return;
     }
 
+    isSubmittingRef.current = true;
+
     const chunkUnit = selectedVoiceId.startsWith('sarvam-')
       ? 2400
       : selectedVoiceId.startsWith('mithi-hi-')
@@ -132,7 +152,8 @@ export const Studio: React.FC<StudioProps> = ({
       : 185;
     const estimatedBatches = Math.max(1, Math.ceil(trimmed.length / chunkUnit));
 
-    if (useStreaming) {
+    try {
+      if (useStreaming) {
       // Real-time chunked streaming
       setGenerationStatus('streaming');
       setGenerationProgress(estimatedBatches > 1 ? { percent: 0, completedChunks: 0, totalChunks: estimatedBatches } : null);
@@ -289,6 +310,9 @@ export const Studio: React.FC<StudioProps> = ({
         });
       }
     }
+    } finally {
+      isSubmittingRef.current = false;
+    }
   };
 
   const handleRegenerate = () => {
@@ -341,6 +365,7 @@ export const Studio: React.FC<StudioProps> = ({
 
           <button
             id="btn-save-project"
+            type="button"
             onClick={handleSaveCurrentProject}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 border border-slate-800 text-slate-200 hover:border-slate-700 hover:text-white transition-all"
           >
@@ -350,6 +375,7 @@ export const Studio: React.FC<StudioProps> = ({
 
           <button
             id="btn-toggle-mobile-settings"
+            type="button"
             onClick={() => setShowMobileSettings(!showMobileSettings)}
             className="xl:hidden flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-900 border border-slate-800 text-slate-200"
           >
@@ -377,6 +403,7 @@ export const Studio: React.FC<StudioProps> = ({
             {lastGeneration && (
               <button
                 id="btn-regenerate-audio"
+                type="button"
                 onClick={handleRegenerate}
                 disabled={generationStatus === 'generating' || generationStatus === 'streaming'}
                 title="Regenerate audio with current parameters"
@@ -447,6 +474,7 @@ export const Studio: React.FC<StudioProps> = ({
                 onResetDefaults={() => setSettings(DEFAULT_SETTINGS)}
               />
               <button
+                type="button"
                 onClick={() => setShowMobileSettings(false)}
                 className="w-full mt-3 py-3 rounded-xl bg-slate-800 text-slate-100 font-semibold text-xs"
               >

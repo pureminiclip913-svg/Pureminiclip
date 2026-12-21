@@ -73,7 +73,7 @@ export const Waveform: React.FC<WaveformProps> = ({
     const render = () => {
       // Resume context if needed upon user action
       if (isPlaying && audioContextRef.current && audioContextRef.current.state === 'suspended') {
-        audioContextRef.current.resume();
+        audioContextRef.current.resume().catch(() => {});
       }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);

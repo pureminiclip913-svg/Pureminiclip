@@ -255,7 +255,7 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
             };
             previewCache.set(voiceId, entry);
             try {
-              const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.wav`);
+              const savePath = path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.wav`);
               const saveDir = path.dirname(savePath);
               if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
               fs.writeFileSync(savePath, result.audioBuffer);
@@ -302,7 +302,7 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
       if (buffer && buffer.length > 0) {
         previewCache.set(voiceId, { buffer, contentType: 'audio/mpeg' });
         try {
-          const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+          const savePath = path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.mp3`);
           const saveDir = path.dirname(savePath);
           if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
           fs.writeFileSync(savePath, buffer);
@@ -331,7 +331,7 @@ export async function getVoicePreviewAudio(req: Request, res: Response, next: Ne
         if (result && !result.isFallback && result.audioBuffer && result.audioBuffer.length > 0) {
           previewCache.set(voiceId, { buffer: result.audioBuffer, contentType: 'audio/mpeg' });
           try {
-            const savePath = path.resolve(process.cwd(), 'public', 'previews', `${voiceId}.mp3`);
+            const savePath = path.resolve(process.cwd(), 'data', 'previews', `${voiceId}.mp3`);
             const saveDir = path.dirname(savePath);
             if (!fs.existsSync(saveDir)) fs.mkdirSync(saveDir, { recursive: true });
             fs.writeFileSync(savePath, result.audioBuffer);

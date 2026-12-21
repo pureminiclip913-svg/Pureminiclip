@@ -101,7 +101,7 @@ export async function generateTTS(req: Request, res: Response, next: NextFunctio
       speed = 1.0,
       outputFormat = 'mp3_44100_128',
       projectId,
-    } = req.body;
+    } = req.body || {};
 
     if (typeof text !== 'string' || !text.trim()) {
       res.status(400).json({
@@ -262,7 +262,7 @@ export async function streamTTS(req: Request, res: Response, next: NextFunction)
       speed = 1.0,
       outputFormat = 'mp3_44100_128',
       projectId,
-    } = req.body;
+    } = req.body || {};
 
     if (typeof text !== 'string' || !text.trim()) {
       res.status(400).json({
@@ -404,17 +404,25 @@ export async function streamTTS(req: Request, res: Response, next: NextFunction)
 
     const pump = async () => {
       while (true) {
+        if (res.destroyed || res.writableEnded) {
+          await reader.cancel().catch(() => {});
+          return;
+        }
         const { done, value } = await reader.read();
 
         if (done) {
-          res.end();
+          if (!res.writableEnded && !res.destroyed) {
+            res.end();
+          }
           break;
         }
 
         if (value) {
           const chunkBuf = Buffer.from(value);
           collectedChunks.push(chunkBuf);
-          res.write(chunkBuf);
+          if (!res.destroyed && !res.writableEnded) {
+            res.write(chunkBuf);
+          }
         }
       }
 
@@ -727,7 +735,7 @@ export async function streamTTSJob(req: Request, res: Response, next: NextFuncti
       speed = 1.0,
       outputFormat = 'mp3_44100_128',
       projectId,
-    } = req.body;
+    } = req.body || {};
 
     const trimmedText = String(text || '').trim();
     const normalizedVoiceId = String(voiceId || '').trim();
@@ -820,7 +828,7 @@ export async function createTTSJob(req: Request, res: Response, next: NextFuncti
       speed = 1.0,
       outputFormat = 'mp3_44100_128',
       projectId,
-    } = req.body;
+    } = req.body || {};
 
     const trimmedText = String(text || '').trim();
     const normalizedVoiceId = String(voiceId || '').trim();

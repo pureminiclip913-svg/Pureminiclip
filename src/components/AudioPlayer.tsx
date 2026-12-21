@@ -147,7 +147,9 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
       audioRef.current.currentTime = 0;
       setCurrentTime(0);
       if (!isPlaying) {
-        audioRef.current.play().then(() => setIsPlaying(true));
+        audioRef.current.play().then(() => setIsPlaying(true)).catch((e) => {
+          console.warn('Playback blocked or failed:', e);
+        });
       }
     }
   };
@@ -187,13 +189,16 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
     );
   }
 
+  const isBlobOrRelative =
+    audioUrl.startsWith('blob:') || audioUrl.startsWith('data:') || audioUrl.startsWith('/');
+
   return (
     <div className={`p-5 rounded-2xl bg-[#0c101a] border border-slate-800/90 shadow-2xl relative overflow-hidden ${className}`}>
       {/* Invisible HTML Audio Element */}
       <audio
         ref={audioRef}
         src={audioUrl}
-        crossOrigin="anonymous"
+        crossOrigin={isBlobOrRelative ? undefined : 'anonymous'}
         onTimeUpdate={handleTimeUpdate}
         onLoadedMetadata={handleLoadedMetadata}
         onDurationChange={syncDuration}
